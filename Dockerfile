@@ -10,6 +10,9 @@ RUN npm install -g pnpm
 # Set working directory
 WORKDIR /app
 
+# Disable optional dependency analytics during installation.
+ENV SCARF_ANALYTICS=false
+
 # Copy root package files
 COPY package.json pnpm-workspace.yaml pnpm-lock.yaml ./
 
@@ -39,6 +42,8 @@ RUN mkdir -p /app/server/dist-assets \
 
 # Production stage
 FROM node:24.22.1-alpine AS production
+
+ENV SCARF_ANALYTICS=false
 
 # Accept CI build flag from builder
 ARG CI_BUILD=false
