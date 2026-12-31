@@ -15,7 +15,7 @@ if (!process.env.DB_TYPE && !process.env.DB_PATH) {
   const args = process.argv.slice(2);
 
   // 先扫描 -u 参数（默认 on），确保 -i 也能获取
-  let autoUpdate = 'on';
+  let autoUpdate = 'off';
   for (let i = 0; i < args.length; i++) {
     if (args[i] === '-u' && i + 1 < args.length) {
       const val = args[i + 1];
@@ -55,9 +55,9 @@ if (!process.env.DB_TYPE && !process.env.DB_PATH) {
             serviceArgs.push(a, allArgs[++j]);
           }
         }
-        // 未指定 -u 时默认追加 -u on
+        // 未指定 -u 时默认追加 -u off；自动更新必须显式 opt-in。
         if (!serviceArgs.includes('-u')) {
-          serviceArgs.push('-u', 'on');
+          serviceArgs.push('-u', 'off');
         }
         const argsStr = serviceArgs.length > 0 ? ' ' + serviceArgs.join(' ') : '';
 
