@@ -16,7 +16,7 @@ import os from 'os';
 
 const log = createLogger('Updater');
 
-const GITHUB_API = 'https://api.github.com/repos/HiPM-Tech/HiDNS/releases/latest';
+const GITHUB_API = 'https://api.github.com/repos/znlnet/hidns/releases/latest';
 
 /* ───────── helpers ───────── */
 
