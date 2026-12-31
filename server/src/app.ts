@@ -14,7 +14,7 @@ if (!process.env.DB_TYPE && !process.env.DB_PATH) {
 (function parseSeaArgs() {
   const args = process.argv.slice(2);
 
-  // 先扫描 -u 参数（默认 on），确保 -i 也能获取
+  // 先扫描 -u 参数（默认 off），确保 -i 也能获取
   let autoUpdate = 'off';
   for (let i = 0; i < args.length; i++) {
     if (args[i] === '-u' && i + 1 < args.length) {
