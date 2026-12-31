@@ -156,9 +156,9 @@ export async function updateTokenPermissions(
     end_time?: string | null;
   }
 ): Promise<void> {
-  // Convert empty string or undefined to null for datetime fields
-  const startTime = !data.start_time || data.start_time === '' ? null : data.start_time;
-  const endTime = !data.end_time || data.end_time === '' ? null : data.end_time;
+  // 未提交的字段保持不变。仅显式空值清除时间限制。
+  const startTime = data.start_time === '' ? null : data.start_time;
+  const endTime = data.end_time === '' ? null : data.end_time;
 
   // Use business adapter to update token
   await TokenOperations.updateByUser(tokenId, userId, {

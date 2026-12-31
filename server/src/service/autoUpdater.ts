@@ -1,173 +1,127 @@
-/**
- * HiDNS SEA Auto-Updater
- *
- * When running as a SEA binary (Single Executable Application), this module
- * periodically checks GitHub Releases for new versions and can perform
- * self-replacement (download → replace binary → restart).
- *
- * Controlled by env: HIDNS_AUTO_UPDATE=true|false (default: false; opt-in)
- */
+import { createHash } from 'node:crypto';
+import { createWriteStream, mkdtempSync, rmSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { pipeline } from 'node:stream/promises';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
 
-import { createLogger } from '../lib/logger';
-import https from 'https';
-import fs from 'fs';
-import path from 'path';
-import os from 'os';
+// esbuild 内联版本号。SEA 运行目录通常没有 package.json，不能以 0.0.0 作为更新基线。
+const currentVersion: string = require('../../package.json').version;
+const repository = 'znlnet/hidns';
+const api = 'https://api.github.com/repos/' + repository + '/releases/latest';
+const headers = { 'User-Agent': 'HiDNS-AutoUpdater/' + currentVersion };
+const stable = /^\d+\.\d+\.\d+$/;
+const sha256 = /^sha256:[0-9a-f]{64}$/;
+const maxBytes = 512 * 1024 * 1024;
 
-const log = createLogger('Updater');
+interface Asset { name: string; browser_download_url: string; digest?: string; size: number }
+interface Release { tag_name: string; assets: Asset[]; draft?: boolean; prerelease?: boolean }
+interface Update { version: string; digest: string; size: number }
 
-const GITHUB_API = 'https://api.github.com/repos/znlnet/hidns/releases/latest';
+function assetName(version: string): string {
+  const platforms: Record<string, string> = { win32: 'win', darwin: 'macos', linux: 'linux' };
+  const platform = platforms[process.platform];
+  if (!platform || !['x64', 'arm64'].includes(process.arch)) throw new Error('Unsupported platform');
+  return 'HiDNS-' + version + '-' + platform + '-' + process.arch + (platform === 'win' ? '.exe' : '');
+}
 
-/* ───────── helpers ───────── */
+function urlFor(version: string): string {
+  return 'https://github.com/' + repository + '/releases/download/v' + version + '/' + assetName(version);
+}
 
-function getCurrentVersion(): string {
-  try {
-    const pkgPath = path.join(__dirname, '../../package.json');
-    const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf-8'));
-    return (pkg.version as string) || '0.0.0';
-  } catch {
-    return '0.0.0';
+function validate(update: Update): void {
+  if (!stable.test(currentVersion) || !stable.test(update.version) ||
+      currentVersion.localeCompare(update.version, 'en', { numeric: true }) >= 0) {
+    throw new Error('Expected a newer stable version');
   }
+  if (!sha256.test(update.digest)) throw new Error('Missing or invalid SHA-256 digest');
+  if (!Number.isSafeInteger(update.size) || update.size <= 0 || update.size > maxBytes) throw new Error('Invalid asset size');
 }
 
-/** Build asset name pattern for current platform+arch, e.g. `HiDNS-*-linux-x64` */
-function buildAssetGlob(): RegExp {
-  const pMap: Record<string, string> = { win32: 'win', linux: 'linux', darwin: 'macos' };
-  const aMap: Record<string, string> = { x64: 'x64', arm64: 'arm64' };
-  const plat = pMap[process.platform];
-  const arch = aMap[process.arch];
-  if (!plat || !arch) throw new Error(`Unsupported platform: ${process.platform} ${process.arch}`);
-  const ext = process.platform === 'win32' ? '\\.exe' : '';
-  return new RegExp(`^HiDNS-[^/]+-${plat}-${arch}${ext}$`);
+export async function checkForUpdate(): Promise<Update | undefined> {
+  const res = await fetch(api, { headers, signal: AbortSignal.timeout(15_000), redirect: 'error' });
+  if (!res.ok) throw new Error('Release API returned ' + res.status);
+  const release = await res.json() as Release;
+  if (release.draft || release.prerelease || !/^v\d+\.\d+\.\d+$/.test(release.tag_name)) return;
+  const version = release.tag_name.slice(1);
+  if (currentVersion.localeCompare(version, 'en', { numeric: true }) >= 0) return;
+  const asset = release.assets.find(a => a.name === assetName(version));
+  if (!asset || asset.browser_download_url !== urlFor(version)) throw new Error('Missing or unexpected release asset');
+  const update = { version, size: asset.size, digest: asset.digest ?? '' };
+  validate(update);
+  return update;
 }
 
-function fetchJSON(url: string): Promise<unknown> {
-  return new Promise((resolve, reject) => {
-    https.get(url, {
-      headers: { 'User-Agent': 'HiDNS-AutoUpdater/2.0', Accept: 'application/vnd.github.v3+json' },
-      timeout: 15_000,
-    }, (res) => {
-      let data = '';
-      res.on('data', (chunk: string) => data += chunk);
-      res.on('end', () => {
-        if (res.statusCode === 200) { try { resolve(JSON.parse(data)); } catch (e) { reject(e); } }
-        else reject(new Error(`GitHub API returned ${res.statusCode}`));
-      });
-    }).on('error', reject);
-  });
-}
-
-function downloadFile(url: string, dest: string): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const file = fs.createWriteStream(dest);
-    https.get(url, { headers: { 'User-Agent': 'HiDNS-AutoUpdater/2.0' } }, (res) => {
-      if (res.statusCode !== 200) { reject(new Error(`Download failed: ${res.statusCode}`)); return; }
-      res.pipe(file);
-      file.on('finish', () => { file.close(); resolve(); });
-    }).on('error', (err) => { fs.unlink(dest, () => {}); reject(err); });
-  });
-}
-
-function compareVersions(a: string, b: string): number {
-  const pa = a.split('.').map(Number);
-  const pb = b.split('.').map(Number);
-  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
-    const na = pa[i] || 0;
-    const nb = pb[i] || 0;
-    if (na > nb) return 1;
-    if (na < nb) return -1;
-  }
-  return 0;
-}
-
-/* ───────── types ───────── */
-
-interface GitHubAsset { name: string; browser_download_url: string; size: number }
-interface GitHubRelease { tag_name: string; name: string; published_at: string; assets: GitHubAsset[] }
-
-export interface UpdateCheckResult {
-  hasUpdate: boolean;
-  currentVersion: string;
-  latestVersion?: string;
-  releaseName?: string;
-  downloadUrl?: string;
-  error?: string;
-}
-
-/* ───────── public API ───────── */
-
-/** Check GitHub for a newer release matching this platform */
-export async function checkForUpdate(): Promise<UpdateCheckResult> {
-  const currentVersion = getCurrentVersion();
-  try {
-    const release = (await fetchJSON(GITHUB_API)) as GitHubRelease;
-    const latestVersion = release.tag_name.replace(/^v/, '');
-
-    if (compareVersions(latestVersion, currentVersion) > 0) {
-      const pattern = buildAssetGlob();
-      const asset = release.assets.find(a => pattern.test(a.name));
-      if (!asset) {
-        return { hasUpdate: true, currentVersion, latestVersion, releaseName: release.name, error: 'No matching asset for platform' };
-      }
-      return { hasUpdate: true, currentVersion, latestVersion, releaseName: release.name, downloadUrl: asset.browser_download_url };
+// 在可执行文件所在文件系统暂存，校验成功后才允许替换。只接受 GitHub 的资产重定向。
+export async function stageUpdate(update: Update, directory: string): Promise<string> {
+  validate(update);
+  const signal = AbortSignal.timeout(180_000);
+  const options = { headers, signal, redirect: 'manual' as const };
+  let response = await fetch(urlFor(update.version), options);
+  if ([301, 302, 303, 307, 308].includes(response.status)) {
+    await response.body?.cancel();
+    const target = new URL(response.headers.get('location') ?? '');
+    if (target.origin !== 'https://release-assets.githubusercontent.com' || target.username || target.password) {
+      throw new Error('Untrusted download redirect');
     }
-
-    return { hasUpdate: false, currentVersion };
-  } catch (err: any) {
-    return { hasUpdate: false, currentVersion, error: err.message };
+    response = await fetch(target, options);
+  }
+  if (response.status !== 200 || !response.body) throw new Error('Download failed: ' + response.status);
+  const tmp = mkdtempSync(join(directory, '.hidns-update-'));
+  const file = join(tmp, assetName(update.version));
+  try {
+    const hash = createHash('sha256');
+    let size = 0;
+    const reader = response.body.getReader();
+    await pipeline(async function* () {
+      try {
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          size += value.byteLength;
+          if (size > update.size) throw new Error('Asset exceeds declared size');
+          hash.update(value);
+          yield value;
+        }
+      } finally {
+        await reader.cancel();
+      }
+    }, createWriteStream(file, { flags: 'wx', mode: 0o700 }), { signal });
+    if (size !== update.size || 'sha256:' + hash.digest('hex') !== update.digest) {
+      throw new Error('Release size or SHA-256 mismatch');
+    }
+    return file;
+  } catch (error) {
+    rmSync(tmp, { recursive: true, force: true });
+    throw error;
   }
 }
 
-/**
- * Download the update and create a restart script.
- * Returns the script path (caller should spawn it and exit).
- */
-export async function downloadUpdate(downloadUrl: string): Promise<string> {
-  const currentBinary = process.execPath;
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hidns-update-'));
-  const tmpFile = path.join(tmpDir, path.basename(currentBinary));
-
-  log.info(`Downloading update from ${downloadUrl}`);
-  console.log(`⬇️  Downloading update...`);
-  await downloadFile(downloadUrl, tmpFile);
-
-  if (process.platform !== 'win32') fs.chmodSync(tmpFile, 0o755);
-
-  // Reconstruct original CLI args (strip -u since env var handles it)
-  const raw = process.argv.slice(2);
-  const restartArgs: string[] = [];
-  for (let i = 0; i < raw.length; i++) {
-    if (raw[i] === '-u') { i++; continue; } // skip -u and its value
-    restartArgs.push(raw[i]);
+// 使用固定的脚本和独立参数，路径与启动参数不拼入命令文本。
+export async function installUpdate(update: Update): Promise<void> {
+  const args = process.argv.slice(2);
+  const binary = process.execPath;
+  const windows = process.platform === 'win32';
+  if (windows && args.some(arg => !/^[\w.-]+$/.test(arg))) throw new Error('Unsupported Windows restart argument');
+  const file = await stageUpdate(update, dirname(binary));
+  try {
+    const child = windows
+      ? spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', [
+        "$ErrorActionPreference = 'Stop'",
+        'Start-Sleep -Seconds 3',
+        '[IO.File]::Replace($env:HIDNS_FILE, $env:HIDNS_BIN, $null)',
+        'Remove-Item -LiteralPath (Split-Path -Parent $env:HIDNS_FILE)',
+        'Start-Process -FilePath $env:HIDNS_BIN -ArgumentList $env:HIDNS_ARGS',
+      ].join('; ')], {
+        detached: true, stdio: 'ignore',
+        env: { ...process.env, HIDNS_FILE: file, HIDNS_BIN: binary, HIDNS_ARGS: args.join(' ') },
+      })
+      : spawn('/bin/sh', ['-c', 'set -e; sleep 3; mv -f "$1" "$2"; rmdir "$3"; bin=$2; shift 3; exec "$bin" "$@"',
+        'hidns-update', file, binary, dirname(file), ...args], { detached: true, stdio: 'ignore' });
+    await once(child, 'spawn');
+    child.unref();
+  } catch (error) {
+    rmSync(dirname(file), { recursive: true, force: true });
+    throw error;
   }
-  const argsStr = restartArgs.join(' ');
-
-  const binaryName = path.basename(currentBinary);
-
-  if (process.platform === 'win32') {
-    // Windows: batch script — wait for exit → replace → start
-    const scriptPath = path.join(tmpDir, 'update.bat');
-    const script = `@echo off\r\n`
-      + `echo 🔄 Updating HiDNS...\r\n`
-      + `timeout /t 3 /nobreak >nul\r\n`
-      + `:retry\r\n`
-      + `move /y "${tmpFile}" "${currentBinary}" >nul 2>&1\r\n`
-      + `if %errorlevel% neq 0 ( timeout /t 1 /nobreak >nul & goto retry )\r\n`
-      + `start "" "${currentBinary}" ${argsStr}\r\n`
-      + `del "%~f0"\r\n`;
-    fs.writeFileSync(scriptPath, script);
-    return scriptPath;
-  }
-
-  // Unix: shell script — wait → replace → exec
-  const scriptPath = path.join(tmpDir, 'update.sh');
-  const script = `#!/bin/sh\n`
-    + `echo "🔄 Updating HiDNS..."\n`
-    + `sleep 3\n`
-    + `cp -f "${tmpFile}" "${currentBinary}" 2>/dev/null || { sleep 1; cp -f "${tmpFile}" "${currentBinary}"; }\n`
-    + `chmod +x "${currentBinary}"\n`
-    + `exec "${currentBinary}" ${argsStr}\n`;
-  fs.writeFileSync(scriptPath, script);
-  fs.chmodSync(scriptPath, 0o755);
-  return scriptPath;
 }

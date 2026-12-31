@@ -5,7 +5,7 @@ FROM node:24.22.1-alpine AS builder
 ARG CI_BUILD=false
 
 # Install pnpm
-RUN npm install -g pnpm
+RUN npm install -g pnpm@10.34.3 --ignore-scripts
 
 # Set working directory
 WORKDIR /app
@@ -26,13 +26,19 @@ COPY client/package.json ./client/
 RUN pnpm install --frozen-lockfile
 
 # Copy source code
-COPY . .
+COPY server/ ./server/
+COPY client/ ./client/
 
-# Build client (frontend)
+# 自托管构建默认不请求第三方背景图。
+ARG VITE_DEFAULT_BACKGROUND=none
 RUN pnpm --filter dnsmgr-client build
 
 # Build server (backend) —— 同时产出单文件 bundle，生产镜像因此不需要 node_modules
 RUN pnpm --filter dnsmgr-server run build:bundle
+
+# 从已通过 lockfile 完整性校验的依赖中提取 Swagger UI，运行镜像无需联网安装 npm 包。
+RUN node -e "const ui = require.resolve('swagger-ui-express', {paths:['./server']}); const file = require.resolve('swagger-ui-dist/absolute-path', {paths:[ui]}); require('node:fs').cpSync(require('node:path').dirname(file), '/app/swagger-ui-dist', {recursive:true})" \
+ && rm -f /app/swagger-ui-dist/*.map /app/swagger-ui-dist/swagger-ui-es-*.js
 
 # 提供商图标：运行时按文件路径读取，无法内联。
 # dist 里同目录还有大量已 bundle 的 .js/.map，只挑图片资源，避免把它们也带进镜像。
@@ -54,18 +60,7 @@ RUN apk add --no-cache mysql-client postgresql-client sqlite
 # Create app directory
 WORKDIR /app
 
-# 服务端已打包成单文件（server/scripts/build-bundle.mjs），
-# 22 个运行时依赖全部内联，因此这里不再安装 node_modules。
-# 唯一需要留在文件系统的是 swagger-ui 的静态资源（浏览器直接加载的 html/js/css）。
-# 只保留 UMD 版与样式：swagger-ui-express 加载的是 swagger-ui-bundle.js，
-# *.map 与 es-module 版在运行时用不到，删掉可省约 9 MB
-# 锁定精确版本：bundle 里唯一的外部 require 是 swagger-ui-dist/absolute-path，
-# 用 5.x 浮动版本一旦上游改名，镜像会在启动时 MODULE_NOT_FOUND，且无法本地复现。
-RUN npm init -y >/dev/null && npm install --no-save --omit=dev --no-package-lock swagger-ui-dist@5.32.1 \
- && cd node_modules/swagger-ui-dist \
- && rm -f *.map swagger-ui-es-*.js \
- && cd /app \
- && rm -f package.json package-lock.json
+COPY --from=builder /app/swagger-ui-dist ./node_modules/swagger-ui-dist
 
 # 单文件服务端
 COPY --from=builder /app/server/dist-bundle/app.cjs ./app.cjs
@@ -76,14 +71,11 @@ COPY --from=builder /app/server/dist-assets ./dist/lib/dns/providers
 # 公共后缀快照：运行时按路径读取，无法内联（缺失会退化成 curated 列表）
 COPY --from=builder /app/server/dist-bundle/data ./dist/data
 
-# 嵌入式客户端（SEA 构建时使用；普通镜像走 client/dist 静态目录）
-COPY --from=builder /app/server/dist/embedded-client.js* ./dist/
-
 # Copy built client files from builder
 COPY --from=builder /app/client/dist ./client/dist
 
 # Create data directory for persistent storage
-RUN mkdir -p /app/data && chown -R node:node /app
+RUN mkdir -p /app/data && chown node:node /app/data
 
 # Expose port
 EXPOSE 3001

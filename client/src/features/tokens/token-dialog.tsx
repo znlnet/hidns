@@ -84,8 +84,8 @@ export function TokenDialog({ open, onOpenChange, currentRoleLevel, token, onCre
             name: name.trim(),
             allowed_domains: selected,
             allowed_services: services,
-            start_time: startTime || undefined,
-            end_time: endTime || undefined,
+            start_time: startTime === (token.start_time ?? '') ? undefined : startTime,
+            end_time: endTime === (token.end_time ?? '') ? undefined : endTime,
           },
         });
         onSaved?.();

@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => ({
   account: { id: 7, name: 'fixture', type: 'cloudflare', config: '{"apiKey":"fixture-secret"}', enabled: 1, created_by: 100, team_id: null as number | null },
   broadcast: vi.fn(),
   broadcastToUsers: vi.fn(),
+  tokenAuth: false,
   user: { userId: 100, role: 2 },
   teamMembers: [] as Array<{ user_id: number }>,
   securityConfig: null as string | null,
@@ -23,6 +24,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock('../db/bal/business-adapter', () => ({
   DnsAccountOperations: {
     getAll: vi.fn(async () => []),
+    getAccessibleByUserId: vi.fn(async () => [mocks.account]),
     getById: vi.fn(async () => mocks.account),
     create: vi.fn(async () => 7),
     update: vi.fn(),
@@ -32,7 +34,7 @@ vi.mock('../db/bal/business-adapter', () => ({
   },
   TeamOperations: {
     getMembers: vi.fn(async () => mocks.teamMembers),
-    isMember: vi.fn(async () => false),
+    isMember: vi.fn(async () => mocks.teamMembers.some(member => member.user_id === mocks.user.userId)),
     getByUserId: vi.fn(async () => []),
   },
   SettingsOperations: { get: vi.fn(async () => mocks.securityConfig) },
@@ -48,6 +50,7 @@ vi.mock('../db/bal/business-adapter', () => ({
 vi.mock('../middleware/auth', () => ({
   authMiddleware: (req: any, _res: any, next: any) => {
     req.user = mocks.user;
+    if (mocks.tokenAuth) req.tokenPayload = { tokenId: 8 };
     next();
   },
 }));
@@ -88,6 +91,7 @@ beforeEach(() => {
   mocks.user = { userId: 100, role: 2 };
   mocks.teamMembers = [];
   mocks.securityConfig = null;
+  mocks.tokenAuth = false;
   mocks.providerConfigFields = [];
   mocks.account = {
     id: 7, name: 'fixture', type: 'cloudflare',
@@ -166,4 +170,24 @@ it('GET /api/accounts/7 never returns provider hidden fields, even when admin se
   expect(payload.data.config.apiKey).toBe('visible-only-by-explicit-admin-setting');
   expect(payload.data.config).not.toHaveProperty('sessionCookie');
   expect(JSON.stringify(payload)).not.toContain('must-never-leave-server');
+});
+
+it.each(['token', 'team', 'string', 'member'])('列表和详情都隐藏会话和未授权凭据 %s', async mode => {
+  mocks.securityConfig = JSON.stringify({ showDnsProviderSecrets: mode === 'string' ? 'false' : true });
+  mocks.tokenAuth = mode === 'token';
+  if (mode === 'team') {
+    mocks.account.team_id = 9;
+    mocks.account.created_by = 200;
+    mocks.teamMembers = [{ user_id: 100 }];
+  }
+  if (mode === 'member') mocks.user.role = 1;
+  mocks.providerConfigFields = [{ key: 'sessionCookie', hidden: true }];
+  mocks.account.config = JSON.stringify({ apiKey: 'fixture-secret', sessionCookie: 'private-cookie' });
+  for (const endpoint of ['/api/accounts', '/api/accounts/7']) {
+    const res = await fetch('http://127.0.0.1:' + (server.address() as AddressInfo).port + endpoint);
+    expect(res.status).toBe(200);
+    const { data } = await res.json() as { data: { config: unknown } | { config: unknown }[] };
+    expect((Array.isArray(data) ? data[0] : data).config).toEqual({ apiKey: '***' });
+    expect(JSON.stringify(data)).not.toMatch(/private-cookie|fixture-secret/);
+  }
 });

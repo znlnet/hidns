@@ -77,12 +77,13 @@ jobs:
 
       - name: Process version tag
         id: version
+        env:
+          EVENT: ${{ github.event_name }}
+          INPUT_TAG: ${{ github.event.inputs.tag || inputs.tag }}
+          IS_BETA: ${{ github.event.inputs.beta || inputs.beta }}
+          IS_CI: ${{ github.event.inputs.ci || inputs.ci }}
+          PUSH_ENABLED: ${{ github.event.inputs.push || inputs.push }}
         run: |
-          EVENT="${{ github.event_name }}"
-          INPUT_TAG="${{ github.event.inputs.tag || inputs.tag }}"
-          IS_BETA="${{ github.event.inputs.beta || inputs.beta }}"
-          IS_CI="${{ github.event.inputs.ci || inputs.ci }}"
-          PUSH_ENABLED="${{ github.event.inputs.push || inputs.push }}"
           PUSH_ENABLED="${PUSH_ENABLED:-true}"
 
           # 按触发来源决定标签与滚动标签。三个入口共用后面完全相同的构建逻辑。
@@ -104,6 +105,7 @@ jobs:
             *)
               # 手动 dispatch：沿用入参语义
               TAG="${INPUT_TAG#v}"
+              [[ "$TAG" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,110}$ ]] || exit 1
               if [ "$IS_CI" = "true" ] && [[ ! "$TAG" =~ -ci$ ]]; then
                 TAG="${TAG}-ci"
               fi

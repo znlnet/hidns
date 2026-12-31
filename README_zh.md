@@ -32,7 +32,7 @@
   - NS 监测与故障转移（高可用保障）
   - API Token 管理（细粒度权限控制）
   - Cloudflare Tunnel 集成
-  - 多语言支持（中/英/日/西）
+  - 简体中文界面
   - OAuth2/OIDC 单点登录
   - WebAuthn/Passkeys 无密码登录
   - TOTP 双因素认证
@@ -144,7 +144,7 @@ const user = await UserOperations.getById(1);
 ## 快速开始
 
 ### 环境要求
-- Node.js >= 18
+- Node.js >= 24.22.1
 - pnpm
 
 ### 安装依赖
@@ -212,23 +212,13 @@ cd server && pnpm dev
 首次部署：
 
 ```bash
-# 1. 创建部署配置
-cp .env.example .env
+# 仅首次生成，升级时保留现有配置与密钥
+umask 077
+test -f .env || printf 'JWT_SECRET=%s\n' "$(openssl rand -hex 32)" > .env
 
-# 2. 生成独立 JWT 密钥（至少 32 字符）
-openssl rand -hex 32
-# 将输出写入 .env 中的 JWT_SECRET=
-
-# 3. 创建持久化目录
 mkdir -p data
-# 官方 node:24 Alpine 镜像中的 node 用户 UID/GID 为 1000
-sudo chown -R 1000:1000 data
-
-# 4. 构建并启动
-docker compose build
-docker compose up -d
-
-# 5. 查看状态
+sudo chown 1000:1000 data
+docker compose up -d --build
 docker compose ps
 docker compose logs -f hidns
 ```
@@ -242,7 +232,9 @@ docker compose logs -f hidns
 - 删除全部 Linux capabilities，并启用 `no-new-privileges`。
 - SEA 自动更新默认关闭；只有在明确理解风险后才使用 `-u on`。
 
-如果使用反向代理，请确保代理与 HiDNS 之间只有一跳可信代理；默认 `TRUST_PROXY=1`。如果你的部署拓扑不同，请按实际代理跳数调整。
+首次安装请先在受控网络完成管理员创建，再开放公网入口。升级前备份数据，确认 UID 1000 能写入已有数据库及目录。Docker 构建默认禁用第三方背景图。
+
+默认 `TRUST_PROXY=1` 适用于单层反代。反代必须覆盖 `X-Forwarded-For`、`X-Forwarded-Host`、`X-Forwarded-Proto`，并限制后端只接受反代流量。无反代时设为 `0`。多入口部署应明确配置可信代理地址或网段。
 
 访问地址（经反向代理）：你的 HTTPS 域名；本机直连测试地址为 `http://127.0.0.1:3001`。
 
@@ -258,7 +250,7 @@ cp server/.env.example server/.env
 |----------|---------|-------------|
 | `PORT` | `3001` | 服务端端口 |
 | `NODE_ENV` | `development` | 运行环境 |
-| `JWT_SECRET` | 未设置 | JWT 基础密钥；若不设置会回退到不安全默认值（生产环境必须设置） |
+| `JWT_SECRET` | 未设置 | Compose 必填。直接运行时缺省会随机生成，重启后原登录会话失效。 |
 | `DB_PATH` | `./Hidns.db` | SQLite 数据库路径 |
 | `DB_TYPE` | `sqlite` | 数据库类型：`sqlite`、`mysql` 或 `postgresql` |
 | `DB_HOST` | - | 数据库主机（MySQL/PostgreSQL 使用） |

@@ -59,6 +59,38 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  compose-smoke:
+    name: Docker Compose smoke test
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build and check the local image
+        run: |
+          set -euo pipefail
+          if JWT_SECRET='' docker compose config --quiet 2>/dev/null; then
+            echo "Expected Compose to reject an empty JWT_SECRET"
+            exit 1
+          fi
+          export JWT_SECRET="$(openssl rand -hex 32)"
+          trap 'docker compose down --volumes' EXIT
+          mkdir -p data
+          sudo chown 1000:1000 data
+          docker compose config --quiet
+          docker compose up --build --wait --wait-timeout 120
+          docker compose exec -T hidns sh -ec 'test "$(id -u)" = 1000 && test ! -w /app && test -w /app/data'
+          curl -fsS http://127.0.0.1:3001/api/init/status | jq -e '.code == 0'
+          curl -fsS -H 'Content-Type: application/json' -d '{"type":"sqlite"}' http://127.0.0.1:3001/api/init/database | jq -e '.data.success'
+          docker compose exec -T hidns sh -ec 'test -s /app/data/hidns.db'
+          docker compose restart hidns
+          docker compose up --no-build --wait --wait-timeout 120
+          curl -fsS http://127.0.0.1:3001/api/init/status | jq -e '.data.dbReachable'
+
   lint-and-build:
     name: Lint & Build
     runs-on: ubuntu-latest

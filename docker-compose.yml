@@ -1,6 +1,5 @@
 services:
   hidns:
-    image: hidns:local
     build:
       context: .
       dockerfile: Dockerfile

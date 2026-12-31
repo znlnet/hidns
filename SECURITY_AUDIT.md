@@ -4,7 +4,7 @@
 - 上游：`HiPM-Tech/HiDNS`
 - 审计基线：`main` commit `1774844a78599e003f7f10af944e733187d3e257`
 - 加固分支：`security/hardening-2026-12`
-- 审计方式：GitHub API 只读源码检查、关键模块人工静态审阅；尚未在隔离环境执行完整构建、依赖安装、动态流量观察或渗透测试。
+- 审计方式：源码审阅、依赖审计、本地回归测试、生产包与 Linux 独立版运行验证。没有使用真实 DNS 密钥，也没有执行外部渗透测试。
 
 ## 执行摘要
 
@@ -27,7 +27,7 @@
 - 位置：`.github/workflows/pr-checks.yml`
 - 证据：PR title/body 曾直接插入 `run:` 脚本变量；base_ref 也直接拼进 git 命令。攻击者可通过提交恶意 PR 元数据影响 CI shell 解释。
 - 修复：将 title/body base64 编码后作为 job output 传递，在消费步骤通过环境变量解码；base_ref、title、body、author、branch 均经环境变量传入脚本；PR 正文多行内容不再使用可碰撞的输出 delimiter。
-- 状态：已在分支修复，等待 GitHub Actions 验证。
+- 状态：本地验证了多行正文、引号及特殊字符的传递，另对发布版本和 Docker 标签增加格式检查。GitHub 托管执行需单独确认。
 
 ### H-02：Provider hidden 会话字段在账号详情接口泄露
 
@@ -35,7 +35,7 @@
 - 位置：`server/src/routes/accounts.ts` 的 `GET /:id`
 - 证据：账号列表接口使用 `stripHiddenConfig`，详情接口原先直接序列化全部 config。对于声明 `hidden: true` 的字段（例如服务端维护的 session cookie），管理员开启普通 DNS 凭据显示时可能被返回。
 - 修复：详情接口现在先通过 `parseConfigRecord` 解析，再通过 `stripHiddenConfig` 剔除 Provider hidden 字段，最后才应用普通凭据显示策略；增加回归测试覆盖管理员显示凭据时 hidden sessionCookie 仍不可见。
-- 状态：代码与测试已提交到分支，等待测试执行。
+- 状态：列表和详情的回归测试通过。明文显示要求显式布尔开关、JWT 和对应账号的管理权限。API 令牌、团队只读成员始终只能看到掩码。适配器调用日志改为只记录参数数量。
 
 ### H-03：SEA 自动更新无完整性校验
 
@@ -43,8 +43,8 @@
 - 位置：`server/src/service/autoUpdater.ts`、`server/src/app.ts`
 - 证据：更新器从 GitHub Releases 获取资产并下载后替换当前可执行文件；没有校验发布签名或 SHA256。更新源最初固定为上游项目。
 - 修复/缓解：自动更新改为显式 opt-in；默认不启用，安装系统服务时也默认写入 `-u off`；更新检查目标改为 `znlnet/hidns`。
-- 未解决：显式启用更新时仍没有签名/摘要验证。因此在该功能完成供应链校验前，不建议启用 `-u on`。
-- 状态：默认风险已降低；完整性验证仍未完成。
+- 校验：使用打包版本作为基线，只接受更高的正式版本，固定仓库、标签、平台和文件名。下载最多允许一次跳转至 GitHub 资产域名。缺失摘要、文件长度或 SHA-256 不符时停止安装并清理暂存文件。
+- 状态：下载与拒绝路径使用模拟响应测试。Linux 临时替身程序完成本地替换和重启传参测试。未使用线上发布资产替换真实程序。
 
 ### H-04：Docker Compose 生产默认值暴露面过大
 
@@ -52,7 +52,7 @@
 - 位置：`docker-compose.yml`
 - 证据：原端口映射为 `3001:3001`，会监听所有宿主机接口；没有显式要求 JWT_SECRET。
 - 修复：端口仅绑定 `127.0.0.1:3001`；强制通过 Compose interpolation 提供 JWT_SECRET；默认 COOKIE_SECURE=true、TRUST_PROXY=1；从当前源码构建镜像；增加只读根文件系统、tmpfs、drop capabilities、no-new-privileges 和 init。
-- 状态：配置已更新，等待 Docker Compose 校验和实际容器启动测试。
+- 状态：Compose 2.40.3 配置校验通过，包括空密钥拒绝、回环端口及容器权限。当前环境没有 Docker 引擎，实际容器构建和启动留给新增 PR 检查。
 - 运维注意：需要 HTTPS 反向代理；如果数据目录由 root 创建，应先将其 owner 调整为容器 node 用户（默认 UID/GID 1000）。
 
 ### M-01：Docker 构建依赖与基础镜像不固定
@@ -61,7 +61,7 @@
 - 位置：`Dockerfile`
 - 证据：原先使用 `node:24-alpine` 浮动标签及 `pnpm install --no-frozen-lockfile`。
 - 修复：基础镜像改为 `node:24.22.1-alpine`，依赖安装改为 `pnpm install --frozen-lockfile`，最终运行阶段切换为非 root 的 node 用户。
-- 状态：代码已更新，等待镜像构建验证。
+- 状态：固定 pnpm 10.34.3，Swagger UI 从构建阶段已锁定的依赖复制。排除本地环境变量、根数据目录、历史审查资料和构建产物。默认关闭第三方背景图。
 
 ### M-02：可选安装期分析脚本
 
@@ -69,7 +69,13 @@
 - 位置：`pnpm-workspace.yaml`、`Dockerfile`
 - 证据：`swagger-ui-dist` 依赖 `@scarf/scarf`，原 workspace 显式允许其构建/安装脚本。
 - 修复：将 `@scarf/scarf` 的 allowBuilds 设为 false，并在 Docker 构建与运行阶段设置 `SCARF_ANALYTICS=false`。
-- 状态：代码已更新，等待冻结 lockfile 构建验证。
+- 状态：冻结安装、前端构建与后端单文件打包通过。
+
+### 代理与令牌权限
+
+- `TRUST_PROXY=1` 现在表示从服务端开始信任一跳。HTTP 客户端地址、协议与转发主机遵循 Express 信任规则。原始 WebSocket 请求使用直连地址记录日志。
+- 创建与编辑令牌共用域名权限校验。不能写入空范围、非法 ID 或无权访问的域名。编辑时省略有效期字段保留原值，主动清空仍然生效。
+- 旧令牌的空白名单仍有历史通配语义。部署前应复查存量令牌权限。
 
 ## 未解决的重要风险
 
@@ -91,7 +97,7 @@
 
 ### R-02：自动更新发布资产签名验证
 
-目前已通过默认关闭降低风险，但显式启用更新器仍应先验证可信发布者签名或可信 SHA256 清单。仅从同一个 GitHub Release API 同时下载二进制和摘要文件，不足以抵御发布账号或仓库供应链被攻陷。
+已核验 GitHub Release API 返回的 SHA-256。摘要与二进制来自同一个信任源，无法抵御发布账号或仓库被接管，尚未实现独立发布者签名校验。
 
 ### R-03：全量 Provider 网络行为审查未完成
 
@@ -101,10 +107,10 @@
 
 未在隔离容器内启动应用并观察 DNS/HTTP/TLS 出口，因此不能对所有运行时外连作最终判断。产品本身需要访问各 DNS 服务商 API、用户配置的代理、邮件/Telegram/Webhook 通知、WHOIS/RDAP 数据源等；这些属于预期外连，但生产部署应按实际启用功能限制出口。
 
-## 当前结论
+## 验证边界
 
-- 后门结论：在已检查范围内未发现可直接认定为恶意后门的证据；不是全量、动态或形式化证明。
-- 已修复：PR workflow shell injection、账号详情 hidden 字段泄露、Docker 默认暴露与依赖构建配置。
-- 已缓解：SEA 自动更新默认关闭。
-- 待后续专项：DNS 凭据静态加密、自动更新签名验证、全量 Provider 网络出口审查。
-- 验证状态：GitHub Actions 与 Docker 构建结果尚待运行；在 CI 全绿前不应把此分支作为生产发布版本。
+`pnpm gate` 通过。后端 Vitest 873 项、Node 测试 149 项、前端 Vitest 218 项，共 1,240 项。单独执行的 6 项工作流命名空间检查已包含在后端 Vitest 中，不重复计数。文档、版本、前后端 lint、类型检查和构建均通过。
+
+- 生产单文件包和 Linux x64 独立版均用临时数据目录完成初始化、重启及登录。测试还覆盖短 JWT 密钥拒绝、Cookie 安全属性和未登录访问拒绝。
+- `pnpm audit --audit-level=low` 在 2026-12-31 的本次检查中未报告已知问题。审计范围为项目根锁文件，不覆盖系统镜像、所有发布附件或未来公告。
+- Windows、macOS、MySQL、PostgreSQL、真实服务商请求及 Docker 引擎运行没有在本环境验证。发布工作流中的跨平台压缩包仍会单独执行 npm 生产安装，不属于本次冻结构建验证范围。

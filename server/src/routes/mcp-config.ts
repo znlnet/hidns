@@ -1,3 +1,4 @@
+import { requestHost } from '../middleware/clientIP';
 import crypto from 'crypto';
 import { Router, Request, Response } from 'express';
 import { authMiddleware, adminOnly } from '../middleware/auth';
@@ -240,8 +241,8 @@ router.put('/config', authMiddleware, adminOnly, async (req: Request, res: Respo
  */
 router.get('/.well-known/oauth-protected-resource', async (req: Request, res: Response) => {
   try {
-    const protocol = req.headers['x-forwarded-proto'] || req.protocol;
-    const host = req.headers['x-forwarded-host'] || req.headers.host;
+    const protocol = req.protocol;
+    const host = requestHost(req);
     const baseUrl = `${protocol}://${host}`;
 
     const metadata = {
@@ -330,8 +331,8 @@ router.get('/.well-known/oauth-protected-resource', async (req: Request, res: Re
  */
 router.get('/.well-known/oauth-authorization-server', async (req: Request, res: Response) => {
   try {
-    const protocol = req.headers['x-forwarded-proto'] || req.protocol;
-    const host = req.headers['x-forwarded-host'] || req.headers.host;
+    const protocol = req.protocol;
+    const host = requestHost(req);
     const baseUrl = `${protocol}://${host}`;
 
     const metadata = {
@@ -440,8 +441,8 @@ router.get('/.well-known/oauth-authorization-server', async (req: Request, res: 
  */
 router.get('/.well-known/mcp.json', async (req: Request, res: Response) => {
   try {
-    const protocol = req.headers['x-forwarded-proto'] || req.protocol;
-    const host = req.headers['x-forwarded-host'] || req.headers.host;
+    const protocol = req.protocol;
+    const host = requestHost(req);
     const baseUrl = `${protocol}://${host}`;
 
     const metadata = {

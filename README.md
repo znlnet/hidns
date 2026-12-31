@@ -34,7 +34,7 @@
   - NS monitoring and failover (high availability保障)
   - API Token management (fine-grained permission control)
   - Cloudflare Tunnel integration
-  - Multi-language support (Chinese/English/Japanese/Spanish)
+  - Simplified Chinese interface
   - OAuth2/OIDC single sign-on
   - WebAuthn/Passkeys passwordless login
   - TOTP two-factor authentication
@@ -175,7 +175,7 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for detailed architecture documentation.
 ## Quick Start
 
 ### Prerequisites
-- Node.js >= 18
+- Node.js >= 24.22.1
 - pnpm
 
 ### Install Dependencies
@@ -236,44 +236,22 @@ This mode is useful when you want:
 - Same behavior as Docker deployment
 - Simpler reverse proxy configuration
 
-### Docker Deployment
+### Docker Compose deployment
 
-Docker deployment uses all-in-one mode (frontend + backend in single container).
-
-#### Option 1: Use Pre-built Image (Recommended)
+Build this fork from the checked-out source. Before the first start, create a private `.env` with a persistent JWT secret. Keep existing secrets and database files when upgrading.
 
 ```bash
-# Run with pre-built image from GitHub Container Registry
-docker run -d \
-  -p 3001:3001 \
-  -v $(pwd)/data:/app/data \
-  --name hidns \
-  ghcr.io/hipm-tech/hidns:latest
+umask 077
+test -f .env || printf 'JWT_SECRET=%s\n' "$(openssl rand -hex 32)" > .env
+mkdir -p data
+sudo chown 1000:1000 data
+docker compose up -d --build
+docker compose ps
 ```
 
-Or use Docker Compose:
+The service listens on the host at `127.0.0.1:3001`. Finish the setup wizard privately before allowing public access. Terminate HTTPS at a trusted reverse proxy that overwrites the forwarded IP, host and protocol headers. The default `TRUST_PROXY=1` assumes one proxy hop. Cookies require HTTPS. For an existing installation, ensure UID 1000 can write the database and its directory.
 
-```bash
-# Download compose file
-curl -O https://raw.githubusercontent.com/HiPM-Tech/HiDNS/main/docker-compose.yml
-
-# Start service
-docker-compose up -d
-```
-
-#### Option 2: Build from Source
-
-```bash
-# Build and run
-docker build -t hidns .
-docker run -d \
-  -p 3001:3001 \
-  -v $(pwd)/data:/app/data \
-  --name hidns \
-  hidns
-```
-
-Access: http://localhost:3001
+Docker builds disable third-party backgrounds. The SEA binary checks this fork for updates only with `-u on` and requires a matching release asset size and SHA-256 digest. This check relies on GitHub release metadata. Keep auto-update disabled if independent publisher verification is required.
 
 ### Environment Variables
 
@@ -287,7 +265,7 @@ cp server/.env.example server/.env
 |----------|---------|-------------|
 | `PORT` | `3001` | Server port |
 | `NODE_ENV` | `development` | Runtime environment |
-| `JWT_SECRET` | unset | Base JWT secret; if unset, server falls back to an insecure default (set this in production) |
+| `JWT_SECRET` | unset | Required by Compose. Outside Compose an unset secret is generated at startup and sessions expire on restart. |
 | `DB_PATH` | `./HiDNS.db` | SQLite database path |
 | `DB_TYPE` | `sqlite` | Database type: `sqlite`, `mysql`, or `postgresql` |
 | `DB_HOST` | - | Database host (for MySQL/PostgreSQL) |

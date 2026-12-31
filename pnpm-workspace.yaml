@@ -5,3 +5,28 @@ packages:
 allowBuilds:
   '@scarf/scarf': false
   esbuild: true
+overrides:
+  'proxy-addr@<2.0.8': ^2.0.8
+  'cross-spawn@7': ^7.1.1
+  'shell-quote@1': ^1.9.0
+  'body-parser@1': ^1.20.9
+  'body-parser@2': ^2.4.0
+  'brace-expansion@1': ^1.1.20
+  'brace-expansion@5': ^5.0.11
+  'glob@10': ^10.5.0
+  'js-yaml@4': ^4.3.3
+  'fast-uri@3': ^3.1.7
+  'browserslist@4': ^4.28.7
+  'hono@4': ^4.12.25
+  'ip-address@10': ^10.3.1
+  'nanoid@3': ^3.3.18
+  'parse5@8': ^8.1.1
+  'postcss@8': ^8.5.18
+  'source-map-js@1': ^1.2.2
+  'qs@<6.16.1': ^6.16.1
+  '@babel/core@7': ^7.29.6
+  '@modelcontextprotocol/sdk>@hono/node-server': ^2.1.3
+  '@humanfs/node@0.16': ^0.16.8
+  'postcss-selector-parser@6': ^6.1.6
+  'semver@6': ^6.3.2
+  'semver@7': ^7.8.6

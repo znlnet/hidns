@@ -63,5 +63,8 @@ export function resolveTokenPolicy(input: TokenPolicyInput): TokenPolicyResult {
 /** 域名白名单归一化：仅保留正整数 id */
 export function normalizeTokenDomains(input: unknown): number[] {
   if (!Array.isArray(input)) return [];
-  return input.map((value) => Number(value)).filter((value) => Number.isInteger(value) && value > 0);
+  return input
+    .filter(value => typeof value === 'number' || (typeof value === 'string' && /^\d+$/.test(value.trim())))
+    .map(Number)
+    .filter(value => Number.isSafeInteger(value) && value > 0);
 }
