@@ -207,21 +207,19 @@ cd server && pnpm dev
 
 ### Docker Compose 部署（安全默认配置）
 
-本 Fork 建议从当前源码构建镜像，不直接使用未经本仓库验证的上游 `latest` 镜像。
-
-首次部署：
+在 HiDNS 源码根目录运行下列命令，任选一种即可。需要 Bash 和正在运行的 Docker 引擎。脚本使用 Dockerfile 编译前后端，宿主机无需安装 Node.js 或 pnpm。
 
 ```bash
-# 仅首次生成，升级时保留现有配置与密钥
-umask 077
-test -f .env || printf 'JWT_SECRET=%s\n' "$(openssl rand -hex 32)" > .env
-
-mkdir -p data
-sudo chown 1000:1000 data
-docker compose up -d --build
-docker compose ps
-docker compose logs -f hidns
+bash build.sh          # 仅构建本机架构的 hidns:local
+bash build.sh --test   # 构建并在隔离容器中自测，不启动正式服务
+bash build.sh --up     # 构建、自测，通过后启动或更新正式服务
 ```
+
+- `--test` 和 `--up` 需要 OpenSSL。测试容器使用匿名卷，关闭外部网络，不占用宿主机端口。脚本检查首页、SQLite 初始化和重启后的用户数据，然后清理测试容器及其卷。
+- `--up` 还需要 Docker Compose v2（支持 `up --wait`）。首次部署会创建 `data/`，并在没有配置密钥和旧配置时生成权限为 600 的 `.env`。保留现有文件，密钥至少 32 字符。备份时同时保存 `.env` 与 `data/`。
+- 镜像使用 UID 1000。若绑定目录权限不足，请先核实目录归属。Linux 全新部署可以执行 `sudo chown 1000:1000 data` 后重试。已有实例需确认数据库文件也可读写。脚本不会递归修改已有目录权限。
+- 可追加 `--pull` 更新基础镜像或 `--no-cache` 重新构建全部层。镜像仅保存在本机。若要带到同架构的另一台主机，执行 `docker save -o hidns.tar hidns:local`，在目标机用 `docker load -i hidns.tar` 导入。
+- 查看状态用 `docker compose ps`，查看日志用 `docker compose logs -f hidns`。停止服务用 `docker compose down`。只构建或自测不会重启现有实例。
 
 安全默认值：
 

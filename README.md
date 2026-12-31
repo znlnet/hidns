@@ -238,16 +238,15 @@ This mode is useful when you want:
 
 ### Docker Compose deployment
 
-Build this fork from the checked-out source. Before the first start, create a private `.env` with a persistent JWT secret. Keep existing secrets and database files when upgrading.
+Run one of these commands from the checkout with Bash and Docker.
 
 ```bash
-umask 077
-test -f .env || printf 'JWT_SECRET=%s\n' "$(openssl rand -hex 32)" > .env
-mkdir -p data
-sudo chown 1000:1000 data
-docker compose up -d --build
-docker compose ps
+bash build.sh          # Build hidns:local for the host architecture
+bash build.sh --test   # Build and test in a temporary isolated container
+bash build.sh --up     # Build, test, then start or update the service
 ```
+
+The tests require OpenSSL and use a disposable volume. They check the homepage, initialize SQLite, restart the container and verify that the user record persists. Deployment also requires Docker Compose v2 with `up --wait`. On first use, the script creates a private `.env` if no secret or existing configuration is present. Keep your `.env` and `data/` when upgrading. Use `--pull` to refresh the base image or `--no-cache` to rebuild all layers.
 
 The service listens on the host at `127.0.0.1:3001`. Finish the setup wizard privately before allowing public access. Terminate HTTPS at a trusted reverse proxy that overwrites the forwarded IP, host and protocol headers. The default `TRUST_PROXY=1` assumes one proxy hop. Cookies require HTTPS. For an existing installation, ensure UID 1000 can write the database and its directory.
 

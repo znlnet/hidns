@@ -1,5 +1,7 @@
 services:
   hidns:
+    image: hidns:local
+    pull_policy: never
     build:
       context: .
       dockerfile: Dockerfile

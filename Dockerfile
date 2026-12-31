@@ -42,9 +42,7 @@ RUN node -e "const ui = require.resolve('swagger-ui-express', {paths:['./server'
 
 # 提供商图标：运行时按文件路径读取，无法内联。
 # dist 里同目录还有大量已 bundle 的 .js/.map，只挑图片资源，避免把它们也带进镜像。
-RUN mkdir -p /app/server/dist-assets \
- && cd /app/server/dist/lib/dns/providers \
- && find . -type f \( -name '*.svg' -o -name '*.png' -o -name '*.ico' -o -name '*.jpg' -o -name '*.jpeg' \) -exec cp --parents {} /app/server/dist-assets/ \;
+RUN node -e "const fs = require('node:fs'); fs.cpSync('server/dist/lib/dns/providers', 'server/dist-assets', {recursive:true, filter: p => fs.statSync(p).isDirectory() || /\.(svg|png|ico|jpe?g)$/i.test(p)})"
 
 # Production stage
 FROM node:24.22.1-alpine AS production
