@@ -385,7 +385,7 @@ router.get('/:id', authMiddleware, asyncHandler(async (req: Request, res: Respon
   const masked: Record<string, string> = {};
   if (showSecrets) {
     // Return actual values only when showDnsProviderSecrets is enabled
-    for (const k of Object.keys(cfg)) masked[k] = cfg[k];
+    for (const k of Object.keys(cfg)) masked[k] = String(cfg[k]);
   } else {
     // Mask all values
     for (const k of Object.keys(cfg)) masked[k] = '***';
