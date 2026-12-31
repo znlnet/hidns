@@ -3,5 +3,5 @@ packages:
   - 'client'
   - 'e2e'
 allowBuilds:
-  '@scarf/scarf': true
+  '@scarf/scarf': false
   esbuild: true
