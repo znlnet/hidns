@@ -5,7 +5,7 @@
  * periodically checks GitHub Releases for new versions and can perform
  * self-replacement (download → replace binary → restart).
  *
- * Controlled by env: HIDNS_AUTO_UPDATE=true|false (default: true)
+ * Controlled by env: HIDNS_AUTO_UPDATE=true|false (default: false; opt-in)
  */
 
 import { createLogger } from '../lib/logger';
