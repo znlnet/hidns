@@ -1,5 +1,5 @@
 # Multi-stage build for DNSMgr (Frontend + Backend in one image)
-FROM node:24-alpine AS builder
+FROM node:24.22.1-alpine AS builder
 
 # Accept CI build flag
 ARG CI_BUILD=false
@@ -20,7 +20,7 @@ COPY server/package.json server/.npmrc ./server/
 COPY client/package.json ./client/
 
 # Install all dependencies (including devDependencies for build)
-RUN pnpm install --no-frozen-lockfile
+RUN pnpm install --frozen-lockfile
 
 # Copy source code
 COPY . .
@@ -38,7 +38,7 @@ RUN mkdir -p /app/server/dist-assets \
  && find . -type f \( -name '*.svg' -o -name '*.png' -o -name '*.ico' -o -name '*.jpg' -o -name '*.jpeg' \) -exec cp --parents {} /app/server/dist-assets/ \;
 
 # Production stage
-FROM node:24-alpine AS production
+FROM node:24.22.1-alpine AS production
 
 # Accept CI build flag from builder
 ARG CI_BUILD=false
@@ -78,7 +78,7 @@ COPY --from=builder /app/server/dist/embedded-client.js* ./dist/
 COPY --from=builder /app/client/dist ./client/dist
 
 # Create data directory for persistent storage
-RUN mkdir -p /app/data
+RUN mkdir -p /app/data && chown -R node:node /app
 
 # Expose port
 EXPOSE 3001
@@ -109,6 +109,9 @@ ENV HIDNS_BUILD_VERSION=${APP_VERSION}
 # 排查现场时用 -e HIDNS_LOG_LEVEL=debug 覆盖即可，无需重建镜像。
 # CI 自身的构建/测试日志由 release.yml 的 workflow 级 env 设为 debug，两者互不影响。
 ENV HIDNS_LOG_LEVEL=info
+
+# Run the application as the unprivileged Node.js user.
+USER node
 
 # Health check
 HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
