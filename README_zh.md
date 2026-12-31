@@ -205,44 +205,46 @@ cd server && pnpm dev
 - 与 Docker 部署行为保持一致
 - 简化反向代理配置
 
-### Docker 部署
+### Docker Compose 部署（安全默认配置）
 
-Docker 部署使用一体化模式（前后端合并在一个容器中）。
+本 Fork 建议从当前源码构建镜像，不直接使用未经本仓库验证的上游 `latest` 镜像。
 
-#### 方式一：使用预构建镜像（推荐）
-
-```bash
-# 使用 GitHub Container Registry 的预构建镜像
-docker run -d \
-  -p 3001:3001 \
-  -v $(pwd)/data:/app/data \
-  --name hidns \
-  ghcr.io/hipm-tech/hidns:latest
-```
-
-或使用 Docker Compose：
+首次部署：
 
 ```bash
-# 下载编排文件
-curl -O https://raw.githubusercontent.com/HiPM-Tech/HiDNS/main/docker-compose.yml
+# 1. 创建部署配置
+cp .env.example .env
 
-# 启动服务
-docker-compose up -d
+# 2. 生成独立 JWT 密钥（至少 32 字符）
+openssl rand -hex 32
+# 将输出写入 .env 中的 JWT_SECRET=
+
+# 3. 创建持久化目录
+mkdir -p data
+# 官方 node:24 Alpine 镜像中的 node 用户 UID/GID 为 1000
+sudo chown -R 1000:1000 data
+
+# 4. 构建并启动
+docker compose build
+docker compose up -d
+
+# 5. 查看状态
+docker compose ps
+docker compose logs -f hidns
 ```
 
-#### 方式二：从源码构建
+安全默认值：
 
-```bash
-# 构建并运行
-docker build -t hidns .
-docker run -d \
-  -p 3001:3001 \
-  -v $(pwd)/data:/app/data \
-  --name hidns \
-  hidns
-```
+- 容器以非 root 的 `node` 用户运行。
+- 端口只绑定 `127.0.0.1:3001`，建议通过 Nginx / Nginx Proxy Manager 提供 HTTPS 访问。
+- 必须设置独立的 `JWT_SECRET`；未设置时 Compose 会拒绝启动。
+- 根文件系统只读，仅数据目录和临时目录可写。
+- 删除全部 Linux capabilities，并启用 `no-new-privileges`。
+- SEA 自动更新默认关闭；只有在明确理解风险后才使用 `-u on`。
 
-访问地址：http://localhost:3001
+如果使用反向代理，请确保代理与 HiDNS 之间只有一跳可信代理；默认 `TRUST_PROXY=1`。如果你的部署拓扑不同，请按实际代理跳数调整。
+
+访问地址（经反向代理）：你的 HTTPS 域名；本机直连测试地址为 `http://127.0.0.1:3001`。
 
 ### 环境变量
 
