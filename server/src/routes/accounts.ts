@@ -378,8 +378,10 @@ router.get('/:id', authMiddleware, asyncHandler(async (req: Request, res: Respon
     // Ignore errors, default to false
   }
 
-  // MySQL JSON type returns object directly, SQLite/PostgreSQL returns string
-  const cfg = typeof account.config === 'string' ? JSON.parse(account.config) as Record<string, string> : account.config as Record<string, string>;
+  // Never return provider-managed session fields (e.g. session cookies), even when
+  // an administrator explicitly enables viewing ordinary DNS credentials.
+  const rawConfig = parseConfigRecord(account.config);
+  const cfg = stripHiddenConfig(rawConfig, hiddenConfigKeys(account.type));
   const masked: Record<string, string> = {};
   if (showSecrets) {
     // Return actual values only when showDnsProviderSecrets is enabled
