@@ -1,45 +1,52 @@
-name: HiDNS SQLite verification
+name: HiDNS Docker Hub pull and SQLite smoke test
 on:
   push:
     branches: ['verify/hidns-74b563e46d6b']
 permissions:
   contents: read
 jobs:
-  build-test:
-    if: github.repository == 'znlnet/hidns' && github.ref == 'refs/heads/verify/hidns-74b563e46d6b'
+  verify:
+    if: github.repository == 'znlnet/hidns'
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          sparse-checkout: |
-            e2e
-      - uses: actions/checkout@v4
-        with:
-          path: source
-          ref: 74b563e46d6b75c846631f56af6396396668c563
-          persist-credentials: false
-      - name: Build and test the exact Linux AMD64 image
-        working-directory: source
-        run: |
-          set -euo pipefail
-          test "$(git rev-parse HEAD)" = "74b563e46d6b75c846631f56af6396396668c563"
-          bash build.sh --test
-          test "$(docker image inspect hidns:local --format '{{.Os}}/{{.Architecture}}')" = linux/amd64
-      - name: Verify SQLite installation and login in Chrome
+      - name: Prepare clean installation from the documented Compose file
         run: |
           set -euo pipefail
           npm install -g pnpm@10.34.3 --ignore-scripts
-          cd source
           pnpm --filter dnsmgr-e2e install --frozen-lockfile --ignore-scripts
-          cp ../e2e/smoke-docker.cjs e2e/
-          cd ..
-          export JWT_SECRET="$(openssl rand -hex 32)"
-          export HIDNS_IMAGE=hidns:local COOKIE_SECURE=false TRUST_PROXY=false
-          export COMPOSE_FILE=docker-compose.hub.yml
-          mkdir -p data
-          sudo chown 1000:1000 data
+          mkdir -m 700 "$HOME/hidns"
+          cd "$HOME/hidns"
+          curl -fsSL --retry 2 https://raw.githubusercontent.com/znlnet/hidns/20c85a5e55dc2bece4eb1304344114409b3dce6f/docker-compose.hub.yml -o compose.yaml
+          cmp "$GITHUB_WORKSPACE/docker-compose.hub.yml" compose.yaml
+          umask 077
+          printf 'JWT_SECRET=%s\nCOOKIE_SECURE=false\nTRUST_PROXY=false\n' "$(openssl rand -hex 32)" > .env
+          sudo install -d -m 700 -o 1000 -g 1000 data
+          docker compose config --quiet
+          test "$(docker compose config --images)" = "znle/hidns:sha-74b563e46d6b"
+      - name: Pull from Docker Hub and verify the published digest
+        env:
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          cd "$HOME/hidns"
+          token="$DOCKERHUB_TOKEN"
+          unset DOCKERHUB_TOKEN
+          export DOCKER_CONFIG="$(mktemp -d)"
+          trap 'rm -rf -- "$DOCKER_CONFIG"' EXIT
+          printf '%s' "$token" | docker login docker.io --username znle --password-stdin
+          unset token
+          docker compose pull
+          docker image inspect znle/hidns:sha-74b563e46d6b --format '{{range .RepoDigests}}{{println .}}{{end}}' | grep -Fx 'znle/hidns@sha256:790738703c7cb6960cfff97a92165843d6170e7808b7171d83257a4061ca00a6'
+      - name: Start pulled image and test setup, restart and browser login
+        run: |
+          set -euo pipefail
+          cd "$HOME/hidns"
           trap 'docker compose down --volumes' EXIT
-          docker compose up --no-build --pull never --wait --wait-timeout 120
-          node source/e2e/smoke-docker.cjs
+          docker compose up -d --pull never --no-build --wait --wait-timeout 120
+          node "$GITHUB_WORKSPACE/e2e/smoke-docker.cjs"
+          curl -fsS http://127.0.0.1:3001/api/init/status | jq -e '.data | .initialized and .dbReachable and .hasUsers'
+          docker compose exec -T hidns sh -c 'test -s /app/data/hidns.db && test -w /app/data'
