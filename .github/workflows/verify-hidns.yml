@@ -1,12 +1,12 @@
 name: HiDNS SQLite verification
 on:
   push:
-    branches: ['publish/hidns-74b563e46d6b']
+    branches: ['verify/hidns-74b563e46d6b']
 permissions:
   contents: read
 jobs:
   build-test:
-    if: github.repository == 'znlnet/hidns' && github.ref == 'refs/heads/publish/hidns-74b563e46d6b'
+    if: github.repository == 'znlnet/hidns' && github.ref == 'refs/heads/verify/hidns-74b563e46d6b'
     runs-on: ubuntu-latest
     timeout-minutes: 35
     steps:
