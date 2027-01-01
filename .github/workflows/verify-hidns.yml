@@ -1,0 +1,45 @@
+name: HiDNS SQLite verification
+on:
+  push:
+    branches: ['publish/hidns-74b563e46d6b']
+permissions:
+  contents: read
+jobs:
+  build-test:
+    if: github.repository == 'znlnet/hidns' && github.ref == 'refs/heads/publish/hidns-74b563e46d6b'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            e2e
+      - uses: actions/checkout@v4
+        with:
+          path: source
+          ref: 74b563e46d6b75c846631f56af6396396668c563
+          persist-credentials: false
+      - name: Build and test the exact Linux AMD64 image
+        working-directory: source
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "74b563e46d6b75c846631f56af6396396668c563"
+          bash build.sh --test
+          test "$(docker image inspect hidns:local --format '{{.Os}}/{{.Architecture}}')" = linux/amd64
+      - name: Verify SQLite installation and login in Chrome
+        run: |
+          set -euo pipefail
+          npm install -g pnpm@10.34.3 --ignore-scripts
+          cd source
+          pnpm --filter dnsmgr-e2e install --frozen-lockfile --ignore-scripts
+          cp ../e2e/smoke-docker.cjs e2e/
+          cd ..
+          export JWT_SECRET="$(openssl rand -hex 32)"
+          export HIDNS_IMAGE=hidns:local COOKIE_SECURE=false TRUST_PROXY=false
+          export COMPOSE_FILE=docker-compose.hub.yml
+          mkdir -p data
+          sudo chown 1000:1000 data
+          trap 'docker compose down --volumes' EXIT
+          docker compose up --no-build --pull never --wait --wait-timeout 120
+          node source/e2e/smoke-docker.cjs
