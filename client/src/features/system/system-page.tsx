@@ -27,7 +27,6 @@ export function SystemPage({ activeTab }: { activeTab: SystemTab }) {
     <div className="space-y-phi-6">
       <div>
         <h2 className="text-heading font-semibold">系统管理</h2>
-        <p className="text-xs text-muted-foreground">运行状态、数据库、网络与安全配置</p>
       </div>
 
       <nav className="flex flex-wrap gap-1 border-b border-border pb-2" aria-label="系统管理标签页">
@@ -71,7 +70,6 @@ function OverviewPanel() {
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2"><Server className="h-4 w-4" /> 运行状态</CardTitle>
-          <CardDescription>当前实例的健康与部署信息</CardDescription>
         </CardHeader>
         <CardContent className="space-y-2 text-sm">
           {info.isLoading || version.isLoading ? (
@@ -93,7 +91,6 @@ function OverviewPanel() {
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2"><Info className="h-4 w-4" /> 版本信息</CardTitle>
-          <CardDescription>前后端同源构建，版本号取自 server/package.json</CardDescription>
         </CardHeader>
         <CardContent className="space-y-2 text-sm">
           {info.isLoading ? (

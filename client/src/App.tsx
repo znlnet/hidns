@@ -5,11 +5,7 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { ThemeProvider } from './lib/theme';
 import { RequireAdmin } from './app/require-admin';
 import { ProtectedShell } from './app/protected-shell';
-import { RedirectIfAuthed } from './app/redirect-if-authed';
-// 首屏直达的两个页面保持同步加载：落地页与登录页是冷启动必经路径，
-// 再套一层 lazy 只会让首屏多一次往返。
 import { LandingPage } from './features/marketing/landing-page';
-import { LoginPage } from './features/auth/login-page';
 
 /**
  * 控制台内部一律路由级懒加载：主包只保留 shell + 首屏页面，
@@ -30,7 +26,6 @@ const SystemPage = lazy(() => import('./features/system/system-page').then((m) =
 const WorkflowsPage = lazy(() => import('./features/workflows/workflows-page').then((m) => ({ default: m.WorkflowsPage })));
 const McpPage = lazy(() => import('./features/mcp/mcp-page').then((m) => ({ default: m.McpPage })));
 const AboutPage = lazy(() => import('./features/about/about-page').then((m) => ({ default: m.AboutPage })));
-const SetupPage = lazy(() => import('./features/setup/setup-page').then((m) => ({ default: m.SetupPage })));
 const OAuthCallbackPage = lazy(() => import('./features/oauth/oauth-callback-page').then((m) => ({ default: m.OAuthCallbackPage })));
 const McpConsentPage = lazy(() => import('./features/oauth/mcp-consent-page').then((m) => ({ default: m.McpConsentPage })));
 
@@ -59,9 +54,8 @@ function App() {
           <Suspense fallback={<RouteFallback />}>
             <Routes>
               <Route path="/" element={<LandingPage />} />
-              {/* 已登录时直接进面板（含 return_to 落点），不再停留在登录页 */}
-              <Route path="/login" element={<RedirectIfAuthed><LoginPage /></RedirectIfAuthed>} />
-              <Route path="/setup" element={<SetupPage />} />
+              <Route path="/login" element={<LandingPage />} />
+              <Route path="/setup" element={<LandingPage />} />
               <Route path="/oauth/callback" element={<OAuthCallbackPage />} />
               <Route path="/oauth/authorize" element={<McpConsentPage />} />
 

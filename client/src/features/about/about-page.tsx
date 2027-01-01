@@ -1,16 +1,11 @@
 import type { ReactNode } from 'react';
 import { formatDate } from '../../lib/format';
-import { COMMUNITY } from '../../lib/community';
 import { useQuery } from '@tanstack/react-query';
 import { BookOpen, ExternalLink, Github, Info, MessageCircle, Package, Tag, Users } from 'lucide-react';
-import { Badge, Button, Card, CardContent, CardDescription, CardHeader, CardTitle, Skeleton } from '../../ui';
+import { Badge, Button, Card, CardContent, CardHeader, CardTitle, Skeleton } from '../../ui';
 import { systemApi } from '../system/api';
 
 const REPO_URL = 'https://github.com/HiPM-Tech/HiDNS';
-// 与 README 保持一致（此前 App 内是 t.me/hidns_group、文档里是 t.me/HiDNSManager，属分叉）
-const TELEGRAM_URL = COMMUNITY.telegramUrl;
-const QQ_GROUP_NUMBER = COMMUNITY.qqGroupNumber;
-const QQ_GROUP_URL = COMMUNITY.qqGroupUrl;
 // 仓库实际协议：LICENSE 第 1 行与三处 package.json 均为 GPL-3.0（此前写成 MIT 是事实错误）
 const LICENSE = 'GPL-3.0';
 
@@ -71,7 +66,6 @@ export function AboutPage() {
       <Card className="lg:col-span-2">
         <CardHeader>
           <CardTitle className="flex items-center gap-2"><Info className="h-4 w-4" /> 关于 HiDNS</CardTitle>
-          <CardDescription>DNS 聚合管理平台：多提供商、多账户、域名与记录统一管理，支持 DDNS、故障转移与审计。</CardDescription>
         </CardHeader>
         <CardContent className="flex flex-wrap items-center gap-2 text-sm">
           {version.isLoading ? <Skeleton className="h-6 w-40" /> : (
@@ -97,7 +91,6 @@ export function AboutPage() {
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2"><Package className="h-4 w-4" /> 最新版本</CardTitle>
-          <CardDescription>取自 GitHub Releases（未发版或超出限流时显示不可用）</CardDescription>
         </CardHeader>
         <CardContent className="space-y-2 text-sm">
           {release.isLoading ? <Skeleton className="h-10" /> : release.isError ? (
@@ -117,21 +110,17 @@ export function AboutPage() {
 
       <Card>
         <CardHeader>
-          <CardTitle className="flex items-center gap-2"><BookOpen className="h-4 w-4" /> 社区与文档</CardTitle>
-          <CardDescription>问题反馈、使用文档与交流群</CardDescription>
+          <CardTitle className="flex items-center gap-2"><BookOpen className="h-4 w-4" /> 文档与反馈</CardTitle>
         </CardHeader>
         <CardContent className="space-y-2 text-sm">
-          <LinkRow href={REPO_URL + '/blob/main/README.md'} icon={<BookOpen className="h-4 w-4" />} label="使用文档（README）" />
+          <LinkRow href={'https://github.com/znlnet/hidns/blob/main/README.md'} icon={<BookOpen className="h-4 w-4" />} label="使用文档（README）" />
           <LinkRow href={REPO_URL + '/issues'} icon={<MessageCircle className="h-4 w-4" />} label="问题反馈（Issues）" />
-          <LinkRow href={TELEGRAM_URL} icon={<Users className="h-4 w-4" />} label="Telegram 交流群" />
-          <LinkRow href={QQ_GROUP_URL} icon={<Users className="h-4 w-4" />} label={`QQ 群 ${QQ_GROUP_NUMBER}`} />
         </CardContent>
       </Card>
 
       <Card className="lg:col-span-2">
         <CardHeader>
           <CardTitle className="flex items-center gap-2"><Package className="h-4 w-4" /> 技术栈</CardTitle>
-          <CardDescription>前端已迁移至 React 19 + Tailwind + Radix 组件体系；后端为 Express + TypeScript 分层结构</CardDescription>
         </CardHeader>
         <CardContent className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
           {TECH_STACK.map((item) => (
@@ -152,7 +141,6 @@ export function AboutPage() {
       <Card className="lg:col-span-2">
         <CardHeader>
           <CardTitle className="flex items-center gap-2"><Users className="h-4 w-4" /> 贡献者</CardTitle>
-          <CardDescription>来自 GitHub 的贡献者列表</CardDescription>
         </CardHeader>
         <CardContent>
           {contributors.isLoading ? (

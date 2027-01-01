@@ -63,7 +63,6 @@ export function McpPage() {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h2 className="text-heading font-semibold">MCP</h2>
-          <p className="text-xs text-muted-foreground">让 AI 客户端以受控权限访问 DNS 数据与操作</p>
         </div>
         <div className="flex items-center gap-2">
           <Button variant="outline" size="sm" onClick={() => { void keys.refetch(); void clients.refetch(); }}>

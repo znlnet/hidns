@@ -25,7 +25,6 @@ export function SettingsPage() {
     <div className="space-y-phi-6">
       <div>
         <h2 className="text-heading font-semibold">设置</h2>
-        <p className="text-xs text-muted-foreground">个人资料、密码、偏好与账号绑定</p>
       </div>
 
       {error && (
@@ -222,7 +221,6 @@ function PasswordCard({ onError, onSaved }: { onError: (message: string) => void
     <Card>
       <CardHeader>
         <CardTitle className="flex items-center gap-2"><KeyRound className="h-4 w-4" /> 修改密码</CardTitle>
-        <CardDescription>密码通过 RSA 加密后提交，服务端按安全策略校验强度。</CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">
         <div className="grid gap-phi-6 sm:grid-cols-3">
@@ -340,14 +338,14 @@ function PreferencesCard({ loading, data, onError, onSaved }: {
                     id="settings-background"
                     value={backgroundImage}
                     onChange={(event) => setBackgroundEdit(event.target.value)}
-                    placeholder="留空使用默认图；填 none 关闭背景"
+                    placeholder="留空使用纯色背景"
                   />
                   <Button variant="outline" size="sm" onClick={() => setBackgroundEdit('none')} disabled={backgroundImage === 'none'}>
                     关闭背景
                   </Button>
                 </div>
                 <p className="text-xs text-muted-foreground">
-                  仅接受 http(s) 地址；留空表示使用默认背景（t.hinswu.top/pixiv），保存后立即生效。
+                  仅接受 HTTP 或 HTTPS 图片地址，保存后生效。
                 </p>
                 {backgroundImage && backgroundImage !== 'none' && /^https?:\/\//.test(backgroundImage) && (
                   <div className="mt-1.5 h-[54px] w-24 overflow-hidden rounded-md border border-border">

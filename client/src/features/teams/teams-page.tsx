@@ -64,7 +64,6 @@ export function TeamsPage() {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h2 className="text-heading font-semibold">团队</h2>
-          <p className="text-xs text-muted-foreground">团队、成员与域名权限</p>
         </div>
         <Button size="sm" onClick={() => setTeamDialog('create')}>
           <Plus className="h-4 w-4" /> 新增团队

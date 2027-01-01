@@ -58,7 +58,6 @@ export function SecurityPage() {
     <div className="space-y-phi-6">
       <div>
         <h2 className="text-heading font-semibold">安全</h2>
-        <p className="text-xs text-muted-foreground">两步验证、可信设备与全局安全策略</p>
       </div>
 
       {error && (

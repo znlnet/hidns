@@ -92,10 +92,7 @@ export function AppShell({ user, children }: AppShellProps) {
         <div className={cn('flex h-header items-center gap-2 border-b border-border px-3', collapsed && 'justify-center px-0')}>
           <LogoBadge size={32} />
           {!collapsed && (
-            <div className="min-w-0">
-              <p className="truncate text-sm font-semibold leading-tight">{copy.app.name}</p>
-              <p className="truncate text-[11px] text-muted-foreground">{copy.app.tagline}</p>
-            </div>
+            <span className="truncate text-lg font-semibold tracking-tight">{copy.app.name}</span>
           )}
         </div>
 
