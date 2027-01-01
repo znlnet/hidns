@@ -1,10 +1,51 @@
-name: HiDNS browser regression tests
+name: HiDNS pre-merge validation
 on:
   push:
     branches: ['verify/hidns-74b563e46d6b']
 permissions:
   contents: read
 jobs:
+  image:
+    if: github.repository == 'znlnet/hidns'
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: e2e
+      - uses: actions/checkout@v4
+        with:
+          ref: 65efe6ed7e1bfab0152cd2fe6590e503507ad20a
+          path: source
+          persist-credentials: false
+      - name: Verify source and build linux/amd64
+        working-directory: source
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "65efe6ed7e1bfab0152cd2fe6590e503507ad20a"
+          test "$(git rev-parse HEAD^{tree})" = "f9ddf206bd643ee8334d9007bdaeb22e845ab960"
+          bash build.sh --test
+          test "$(docker image inspect hidns:local --format '{{.Os}}/{{.Architecture}}')" = linux/amd64
+          docker image inspect hidns:local --format '{{.Id}}' > "$RUNNER_TEMP/tested-id"
+      - name: SQLite setup, browser login and recreation without environment configuration
+        working-directory: source
+        run: |
+          set -euo pipefail
+          npm install -g pnpm@10.34.3 --ignore-scripts
+          pnpm --filter dnsmgr-e2e install --frozen-lockfile --ignore-scripts
+          cp ../e2e/smoke-docker.cjs e2e/
+          sed -E 's|^    image: .*|    image: hidns:local|' deploy/compose.yaml > deploy/ci.yaml
+          export COMPOSE_FILE="$PWD/deploy/ci.yaml"
+          trap 'docker compose down -v' EXIT
+          for phase in fresh restored; do
+            docker compose up -d --pull never --no-build --wait --wait-timeout 120
+            test "$(docker inspect hidns --format '{{.Image}}')" = "$(cat "$RUNNER_TEMP/tested-id")"
+            node e2e/smoke-docker.cjs "$phase"
+            curl -fsS http://127.0.0.1:3001/api/init/status | jq -e '.data | .initialized and .dbReachable and .hasUsers'
+            docker exec hidns sh -ec 'test "$(id -u)" = 1000 && test -s /app/data/hidns.db && grep -Eq "^JWT_SECRET=[a-f0-9]{64}$" /app/data/.env'
+            docker compose down
+          done
   browser:
     name: E2E Test
     runs-on: ubuntu-latest
@@ -12,7 +53,7 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v4
         with:
-          ref: 13335ab54ecfcee0db447ec1a9920bb1406abfd5
+          ref: 65efe6ed7e1bfab0152cd2fe6590e503507ad20a
           persist-credentials: false
 
       - name: Setup Node.js
