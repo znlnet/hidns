@@ -2,7 +2,12 @@ const { chromium, expect } = require('@playwright/test');
 const { randomBytes } = require('node:crypto');
 const { execFileSync } = require('node:child_process');
 const baseURL = 'http://127.0.0.1:3001';
-const password = randomBytes(22).toString('hex');
+const fs = require('node:fs');
+const restored = process.argv[2] === 'restored';
+const tempPassword = process.env.RUNNER_TEMP + '/smoke-password';
+const password = restored ? fs.readFileSync(tempPassword, 'utf8') : randomBytes(22).toString('hex');
+if (!restored) fs.writeFileSync(tempPassword, password, { mode: 0o600, flag: 'wx' });
+else fs.unlinkSync(tempPassword);
 const username = 'smokeadmin';
 (async () => {
   const browser = await chromium.launch({channel: 'chrome'});
@@ -10,18 +15,19 @@ const username = 'smokeadmin';
     const page = await browser.newPage({baseURL});
     const request = page.request;
     const button = name => page.getByRole('button', {name, exact:true});
-    expect((await request.get('/api/auth/me')).status()).toBe(503);
-    await page.goto('/setup');
-    await expect(page.locator('#db-path')).toHaveValue('/app/data/hidns.db');
-    await button('测试连接').click();
-    await button('下一步').click();
-    for (const [key,value] of Object.entries({username,email:'smoke@example.com',password,confirm:password})) {
-      await page.locator('#admin-'+key).fill(value);
+    if (!restored) {
+      expect((await request.get('/api/auth/me')).status()).toBe(503);
+      await page.goto('/setup');
+      await expect(page.locator('#db-path')).toHaveValue('/app/data/hidns.db');
+      await button('测试连接').click();
+      await button('下一步').click();
+      for (const [key,value] of Object.entries({username,email:'smoke@example.com',password,confirm:password})) {
+        await page.locator('#admin-'+key).fill(value);
+      }
+      await button('创建并完成').click();
+      await expect(page.getByRole('link',{name:'前往登录'})).toBeVisible({timeout:15000});
+      console.log('SQLite setup and administrator creation passed');
     }
-    await button('创建并完成').click();
-    await expect(page.getByRole('link',{name:'前往登录'})).toBeVisible({timeout:15000});
-    console.log('SQLite setup and administrator creation passed');
-    execFileSync('docker',['restart','hidns'],{stdio:'inherit'});
     await expect.poll(async () => {
       try {return (await (await request.get('/api/init/status',{timeout:3000})).json()).data;}
       catch {return null;}
@@ -44,7 +50,14 @@ const username = 'smokeadmin';
     const me = await request.get('/api/auth/me');
     expect(me.status()).toBe(200);
     expect((await me.json()).data.username).toBe(username);
-    console.log('Restart, initialization lock, browser login, session and domain navigation passed');
+    if (restored) {
+      execFileSync('docker', ['restart', 'hidns'], {stdio:'inherit'});
+      await expect.poll(async () => {
+        try { return (await (await request.get('/api/auth/me', {timeout:3000})).json()).data.username; }
+        catch {return null;}
+      }, {timeout:60000}).toBe(username);
+    }
+    console.log(restored ? 'Volume recovery and login after recreation passed; session survived restart' : 'Fresh login and domain navigation passed');
   } finally {
     await browser.close();
   }
