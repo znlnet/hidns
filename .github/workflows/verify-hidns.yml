@@ -1,77 +1,48 @@
-name: HiDNS zero-config deployment
+name: HiDNS pre-merge validation
 on:
   push:
     branches: ['verify/hidns-74b563e46d6b']
 permissions:
   contents: read
 jobs:
-  verify:
+  image:
     if: github.repository == 'znlnet/hidns'
     runs-on: ubuntu-latest
-    timeout-minutes: 12
-    strategy:
-      fail-fast: false
-      matrix:
-        mode: [run, compose]
+    timeout-minutes: 18
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Prepare clean runner
+          sparse-checkout: e2e
+      - uses: actions/checkout@v4
+        with:
+          ref: f4187cb674e8a606c184631da6031ee3360f3729
+          path: source
+          persist-credentials: false
+      - name: Verify source and build linux/amd64
+        working-directory: source
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "f4187cb674e8a606c184631da6031ee3360f3729"
+          test "$(git rev-parse HEAD^{tree})" = "be1ec0ec63c50b15d32069436944335f0666d552"
+          bash build.sh --test
+          test "$(docker image inspect hidns:local --format '{{.Os}}/{{.Architecture}}')" = linux/amd64
+          docker image inspect hidns:local --format '{{.Id}}' > "$RUNNER_TEMP/tested-id"
+      - name: SQLite setup, browser login and recreation without environment configuration
+        working-directory: source
         run: |
           set -euo pipefail
           npm install -g pnpm@10.34.3 --ignore-scripts
           pnpm --filter dnsmgr-e2e install --frozen-lockfile --ignore-scripts
-          mkdir -m 700 "$HOME/hidns"
-          cp deploy/compose.yaml "$HOME/hidns/"
-          cd "$HOME/hidns"
-          test ! -e .env
-          docker compose config --quiet
-          test "$(docker compose config --images)" = "znle/hidns:sha-74b563e46d6b"
-          if docker volume inspect hidns-data >/dev/null 2>&1; then exit 1; fi
-      - name: Check anonymous pull
-        id: pull
-        run: |
-          if docker pull znle/hidns:sha-74b563e46d6b; then
-            echo "public=yes" >> "$GITHUB_OUTPUT"
-          else
-            echo "public=no" >> "$GITHUB_OUTPUT"
-          fi
-      - name: Pull private image if necessary
-        if: steps.pull.outputs.public == 'no'
-        env:
-          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
-        run: |
-          set -euo pipefail
-          token="$DOCKERHUB_TOKEN"
-          unset DOCKERHUB_TOKEN
-          export DOCKER_CONFIG="$(mktemp -d)"
-          trap 'rm -rf -- "$DOCKER_CONFIG"' EXIT
-          printf '%s' "$token" | docker login docker.io --username znle --password-stdin
-          unset token
-          docker pull znle/hidns:sha-74b563e46d6b
-      - name: Fresh installation and removal with persistent volume
-        env:
-          MODE: ${{ matrix.mode }}
-        run: |
-          set -euo pipefail
-          cd "$HOME/hidns"
-          docker image inspect znle/hidns:sha-74b563e46d6b --format '{{range .RepoDigests}}{{println .}}{{end}}' | grep -Fx 'znle/hidns@sha256:790738703c7cb6960cfff97a92165843d6170e7808b7171d83257a4061ca00a6'
-          launch_hidns() {
-            if [[ "$MODE" = run ]]; then
-              docker run -d --name hidns --restart unless-stopped --init -p 127.0.0.1:3001:3001 -v hidns-data:/app/data znle/hidns:sha-74b563e46d6b
-            else
-              docker compose up -d
-            fi
-            curl -fsS --retry 20 --retry-all-errors --retry-delay 1 http://127.0.0.1:3001/api/init/status
-            test "$(docker port hidns 3001/tcp)" = "127.0.0.1:3001"
-            test "$(docker inspect hidns --format '{{range .Mounts}}{{if eq .Destination "/app/data"}}{{.Name}}{{end}}{{end}}')" = hidns-data
-          }
-          launch_hidns
-          node "$GITHUB_WORKSPACE/e2e/smoke-docker.cjs"
-          docker exec hidns sh -ec 'test -s /app/data/hidns.db && grep -Eq "^JWT_SECRET=[a-f0-9]{64}$" /app/data/.env'
-          if [[ "$MODE" = run ]]; then docker rm -f hidns; else docker compose down; fi
-          launch_hidns
-          curl -fsS http://127.0.0.1:3001/api/init/status | jq -e '.data | .initialized and .dbReachable and .hasUsers'
-          node "$GITHUB_WORKSPACE/e2e/smoke-docker.cjs" restored
-          docker rm -f hidns
+          cp ../e2e/smoke-docker.cjs e2e/
+          sed -E 's|^    image: .*|    image: hidns:local|' deploy/compose.yaml > deploy/ci.yaml
+          export COMPOSE_FILE="$PWD/deploy/ci.yaml"
+          trap 'docker compose down -v' EXIT
+          for phase in fresh restored; do
+            docker compose up -d --pull never --no-build --wait --wait-timeout 120
+            test "$(docker inspect hidns --format '{{.Image}}')" = "$(cat "$RUNNER_TEMP/tested-id")"
+            node e2e/smoke-docker.cjs "$phase"
+            curl -fsS http://127.0.0.1:3001/api/init/status | jq -e '.data | .initialized and .dbReachable and .hasUsers'
+            docker exec hidns sh -ec 'test "$(id -u)" = 1000 && test -s /app/data/hidns.db && grep -Eq "^JWT_SECRET=[a-f0-9]{64}$" /app/data/.env'
+            docker compose down
+          done
