@@ -3,13 +3,13 @@
   <h1>HiDNS · DNS 聚合管理平台</h1>
   <p>用一个中文控制台管理多个服务商的域名、解析记录和团队权限。</p>
   <p><strong>单容器部署</strong> · <strong>默认 SQLite</strong> · <strong>Linux AMD64</strong> · <a href="LICENSE">GPL-3.0</a></p>
-  <p><a href="#install">快速部署</a> · <a href="#setup">首次登录</a> · <a href="#changes">本分支改动</a> · <a href="#backup">备份与回滚</a> · <a href="#faq">排查问题</a></p>
+  <p><a href="#install">快速部署</a> · <a href="#compose">Compose 配置</a> · <a href="#setup">首次登录</a> · <a href="#changes">本分支改动</a> · <a href="#backup">备份与回滚</a> · <a href="#faq">排查问题</a></p>
 </div>
 
 <a id="install"></a>
 ## 快速部署
 
-在 Linux AMD64 主机上任选一种方式。默认使用 **SQLite**，Docker 自动创建数据卷，安装向导自动生成密钥。无需手写 `.env`、创建数据目录或另装数据库。
+在 Linux AMD64 主机上任选一种方式。默认使用简体中文界面和 **SQLite**，Docker 自动创建数据卷，安装向导自动生成密钥。无需手写 `.env`、创建数据目录或另装数据库。
 
 ### 方式一 · Docker 一行启动
 
@@ -17,16 +17,10 @@
 docker run -d --name hidns --restart unless-stopped --init -p 127.0.0.1:3001:3001 -v hidns-data:/app/data znle/hidns:sha-74b563e46d6b
 ```
 
-### 方式二 · Docker Compose
+<a id="compose"></a>
+### 方式二 · Docker Compose 部署
 
-把 [compose.yaml](deploy/compose.yaml) 保存到空目录，在这个目录执行下面的命令。已下载本分支源码时，在 `deploy/` 目录运行即可。仓库根目录的 `docker-compose.yml` 供源码构建使用。
-
-```bash
-docker compose up -d
-```
-
-<details>
-<summary>展开查看完整 compose.yaml，可直接复制</summary>
+在空目录中新建 `compose.yaml`，复制以下完整配置并保存。也可以直接使用仓库里的 [compose.yaml](deploy/compose.yaml)。
 
 ```yaml
 services:
@@ -50,7 +44,15 @@ volumes:
     name: hidns-data
 ```
 
-</details>
+在 `compose.yaml` 所在目录启动服务。
+
+```bash
+docker compose up -d
+```
+
+Docker 会自动创建 `hidns-data` 数据卷，保存数据库、管理员账号和密钥。
+
+如果已下载本分支源码，请在 `deploy/` 目录执行启动命令。仓库根目录的 `docker-compose.yml` 用于源码构建。
 
 <a id="setup"></a>
 ## 首次登录
