@@ -159,7 +159,7 @@ describe('工作流编辑器 · 动作构建器', () => {
     expect(JSON.parse(dsl.value)).toEqual([{ kind: 'call', action: 'dns.record.create', args: {} }]);
 
     // 文本参数（带联想候选）
-    await user.type(screen.getByLabelText(/域名/), 'example.com');
+    await user.type(screen.getByLabelText(/域名/, { selector: 'input' }), 'example.com');
     // 数字参数必须存成 number
     await user.type(screen.getByLabelText(/生存时间/), '300');
 
@@ -170,6 +170,21 @@ describe('工作流编辑器 · 动作构建器', () => {
       expect(nodes[0].args.domain).toEqual({ kind: 'literal', value: 'example.com' });
       expect(nodes[0].args.ttl).toEqual({ kind: 'literal', value: 300 });
     });
+  });
+
+  it('引用最近记录值时只写入引用路径，切回固定值后移除引用', async () => {
+    vi.mocked(api.workflowsApi.sampleEvent).mockResolvedValueOnce({ record: { value: '203.0.113.8' } });
+    const { user } = await openEditor({
+      id: 7, name: '演示流', enabled: true, triggerType: 'record.changed',
+      actions: [{ kind: 'call', action: 'dns.record.update', args: {} }],
+    });
+    const dsl = await openDsl(user);
+    await user.selectOptions(await screen.findByLabelText('记录值引用'), 'event.record.value');
+    expect(await screen.findByText('最近记录值 · 203.0.113.8')).toBeTruthy();
+    expect(JSON.parse(dsl.value)[0].args.value).toEqual({ kind: 'ref', path: 'event.record.value' });
+    await user.click(screen.getByRole('button', { name: '改为固定值' }));
+    expect(JSON.parse(dsl.value)[0].args.value).toBeUndefined();
+    expect(screen.queryByText(/203\.0\.113\.8/)).toBeNull();
   });
 
   it('级联候选在缺少依赖参数时禁用，并提示先填哪个', async () => {
@@ -192,7 +207,7 @@ describe('工作流编辑器 · 动作构建器', () => {
     expect(meta.mock.calls.some(([source]) => source === 'records')).toBe(false);
 
     const user = userEvent.setup();
-    await user.type(screen.getByLabelText(/域名/), 'example.com');
+    await user.type(screen.getByLabelText(/域名/, { selector: 'input' }), 'example.com');
     await waitFor(() => expect((screen.getByRole('combobox', { name: /记录 ID/ }) as HTMLButtonElement).disabled).toBe(false));
     await waitFor(() => expect(meta.mock.calls.some(([source, query]) => source === 'records' && query?.domain === 'example.com')).toBe(true));
   });

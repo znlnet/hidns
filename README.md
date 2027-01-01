@@ -72,7 +72,7 @@ ssh -N -L 13001:127.0.0.1:3001 user@server
 
 </details>
 
-首次初始化时，应用将密钥写入数据卷中的 `.env`。本版本第一次重启后可能需要重新登录。已有管理员和域名数据仍保留。登录后可在「安全」开启二次验证，然后到「DNS 账户 → 新增账户」接入服务商。
+首次初始化时，应用将密钥写入数据卷中的 `.env`。使用原数据卷重建容器会保留密钥。已有管理员和域名数据仍保留。登录后可在「安全」开启二次验证，然后到「DNS 账户 → 新增账户」接入服务商。
 
 > **已有实例请保留原挂载。** 两种快速部署都使用 `hidns-data` 卷。如果以前用的是 `./data` 和自定义密钥，请按[原部署方式](docs/deploy-advanced.md)升级，切勿对空卷重新初始化。
 
@@ -139,9 +139,9 @@ ssh -N -L 13001:127.0.0.1:3001 user@server
 )
 ```
 
-**更换镜像**。先记下旧镜像摘要 `docker inspect hidns --format '{{.Image}}'` 并备份数据。Compose 用户执行 `docker compose pull && docker compose up -d`。Docker 用户先执行 `docker pull znle/hidns:latest`，然后停止并移除旧容器，再使用原命令启动，保留 `-v hidns-data:/app/data`。
+**更换镜像**。先备份数据，并使用 `docker image tag "$(docker inspect hidns --format '{{.Image}}')" hidns:before-upgrade` 给当前镜像保留本地标签。Compose 用户执行 `docker compose pull && docker compose up -d`。Docker 用户先执行 `docker pull znle/hidns:latest`，然后停止并移除旧容器，再使用原命令启动，保留 `-v hidns-data:/app/data`。
 
-**回滚**。若数据库结构未变，可换回旧镜像标签。若已迁移数据库，请先停机，使用与旧版本匹配的备份恢复到新卷并核对数据，保留现有卷直到确认恢复成功。使用宿主机目录的实例请参考[进阶版备份与恢复](docs/deploy-advanced.md#backup)。
+**回滚**。若数据库结构未变，可将启动命令或 Compose 中的镜像名改为本地保留的 `hidns:before-upgrade`，再重建容器。若已迁移数据库，请先停机，使用与旧版本匹配的备份恢复到新卷并核对数据，保留现有卷直到确认恢复成功。使用宿主机目录的实例请参考[进阶版备份与恢复](docs/deploy-advanced.md#backup)。
 
 ## 从源码构建
 
