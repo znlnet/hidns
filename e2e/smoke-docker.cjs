@@ -10,11 +10,7 @@ const username = 'smokeadmin';
     const page = await browser.newPage({baseURL});
     const request = page.request;
     const button = name => page.getByRole('button', {name, exact:true});
-    for (const headers of [{}, {Authorization:'Bearer invalid_token'}]) {
-      const denied = await request.get('/api/auth/me', {headers});
-      expect(denied.status()).toBe(401);
-      expect(await denied.json()).toMatchObject({code:401, data:null});
-    }
+    expect((await request.get('/api/auth/me')).status()).toBe(503);
     await page.goto('/setup');
     await expect(page.locator('#db-path')).toHaveValue('/app/data/hidns.db');
     await button('测试连接').click();
@@ -31,6 +27,11 @@ const username = 'smokeadmin';
       catch {return null;}
     },{timeout:90000}).toMatchObject({initialized:true,hasUsers:true,dbReachable:true});
     expect((await request.post('/api/init/admin',{data:{}})).status()).toBe(403);
+    for (const headers of [{}, {Authorization:'Bearer invalid_token'}]) {
+      const denied = await request.get('/api/auth/me', {headers});
+      expect(denied.status()).toBe(401);
+      expect(await denied.json()).toMatchObject({code:401, data:null});
+    }
     await page.goto('/login');
     await page.locator('#username').fill(username);
     await page.locator('#password').fill(password);
