@@ -15,7 +15,7 @@ import {
 } from './workflows-api';
 import { ActionBuilder } from './action-builder';
 import { ConditionEditor } from './condition-editor';
-import { findUnnamedAction, parseConditionJson, readActionRows } from './workflow-dsl';
+import { argRefPath, findUnnamedAction, parseConditionJson, readActionRows } from './workflow-dsl';
 import { useActionMetas, useTriggerMetas } from './use-workflow-meta';
 import { resolveActionLabel, resolveParamLabel, resolveTriggerLabel } from './workflow-labels';
 
@@ -238,6 +238,12 @@ export function WorkflowsPage() {
   );
 }
 
+const DEFAULT_RECORD_TYPES = ['A', 'AAAA'];
+
+function isWriteAction(meta: WorkflowActionMeta) {
+  return meta.actionClass === 'dns.record.write' || meta.actionClass === 'ext.write';
+}
+
 function WorkflowEditorDialog({ mode, row, onClose, onError, onSaved }: {
   mode: 'create' | 'edit';
   row?: WorkflowRow;
@@ -274,7 +280,30 @@ function WorkflowEditorDialog({ mode, row, onClose, onError, onSaved }: {
     }
   }, [actionsDsl]);
 
+  const rows = readActionRows(actionsState.nodes);
+  const writes = rows.some((step) => actionMetas.items.some((meta) => meta.value === step.kind && isWriteAction(meta)));
+  const recordEvent = effectiveTrigger === 'record.changed';
+  const types = parseJsonObject(triggerConfig)?.recordTypes ?? DEFAULT_RECORD_TYPES;
+  const dualStack = recordEvent && Array.isArray(types) && DEFAULT_RECORD_TYPES.every((type) => types.includes(type));
+  const replacesAddress = rows.some((step) => step.kind === 'ext.tencenteo.originGroup.replace'
+    && argRefPath(step.args.target) === 'event.record.value');
+  const conflict = effectiveTrigger === 'domain.changed' && writes;
+  const invalid = recordEvent && Array.isArray(types) && types.length === 0
+    ? '请至少选择一种记录类型。'
+    : conflict ? '域名信息变更不能触发写入动作，请修改动作或触发器。' : null;
+  const sample = useQuery({
+    queryKey: ['workflow-sample', row?.id],
+    enabled: Boolean(row && recordEvent),
+    queryFn: async () => row ? (await workflowsApi.sampleEvent(row.id)) ?? null : null,
+    retry: false,
+  });
+  const sampleRecord = sample.data?.record;
+  const sampleValue = sampleRecord && typeof sampleRecord === 'object' && 'value' in sampleRecord
+    && typeof sampleRecord.value === 'string' ? sampleRecord.value : undefined;
+
+
   const submit = async () => {
+    if (invalid) { onError(invalid); return; }
     if (!name.trim()) { onError('请输入名称'); return; }
     if (!effectiveTrigger.trim()) { onError('请选择触发器类型'); return; }
 
@@ -345,7 +374,7 @@ function WorkflowEditorDialog({ mode, row, onClose, onError, onSaved }: {
                 <SelectTrigger id="wf-trigger"><SelectValue placeholder={triggerMetas.isLoading ? '加载中…' : '选择触发器'} /></SelectTrigger>
                 <SelectContent>
                   {triggerMetas.items.map((item) => (
-                    <SelectItem key={item.value} value={item.value}>{resolveTriggerLabel(item)}</SelectItem>
+                    <SelectItem key={item.value} value={item.value} disabled={writes && item.value === 'domain.changed' && !conflict}>{resolveTriggerLabel(item)}</SelectItem>
                   ))}
                 </SelectContent>
               </Select>
@@ -373,6 +402,12 @@ function WorkflowEditorDialog({ mode, row, onClose, onError, onSaved }: {
 
           <section className="space-y-2">
             <h3 className="text-sm font-medium">触发器配置</h3>
+            {invalid && <p role="alert" className="text-sm text-destructive">{invalid}</p>}
+            {dualStack && replacesAddress && (
+              <p role="alert" className="text-sm text-destructive">
+                双栈 DDNS 会互相覆盖。整组替换只保留最后触发的地址，请只选 A 或 AAAA，或改用双栈同步。
+              </p>
+            )}
             <TriggerConfigFields triggerType={effectiveTrigger} metas={triggerMetas.items} value={triggerConfig} onChange={setTriggerConfig} />
           </section>
 
@@ -391,7 +426,9 @@ function WorkflowEditorDialog({ mode, row, onClose, onError, onSaved }: {
             {actionMetas.error ? <p className="text-xs text-destructive">动作声明加载失败：{actionMetas.error}</p> : null}
             <ActionBuilder
               nodes={actionsState.nodes}
-              metas={actionMetas.items}
+              metas={effectiveTrigger === 'domain.changed' && !conflict ? actionMetas.items.filter((meta) => !isWriteAction(meta)) : actionMetas.items}
+              recordEvent={recordEvent}
+              sampleValue={sampleValue}
               parseError={actionsState.error}
               onChange={(next) => setActionsDsl(JSON.stringify(next, null, 2))}
             />
@@ -422,7 +459,7 @@ function WorkflowEditorDialog({ mode, row, onClose, onError, onSaved }: {
 
         <DialogFooter className="border-t border-border bg-card px-6 py-4">
           <Button variant="outline" size="sm" onClick={onClose}>取消</Button>
-          <Button size="sm" onClick={() => void submit()} disabled={pending}>
+          <Button size="sm" onClick={() => void submit()} disabled={pending || Boolean(invalid)}>
             {pending && <Loader2 className="animate-spin" />}保存
           </Button>
         </DialogFooter>
@@ -496,8 +533,8 @@ function TriggerParamField({ param, config, onChange }: {
 
   let control;
   if (param.type === 'multiselect') {
-    // 数组型配置（recordTypes / statuses）：勾选框组，空数组表示「不加过滤」
-    const selected = Array.isArray(raw) ? raw.map((item) => String(item)) : [];
+    // 记录类型未设置时监听双栈，显式取消所有选择时保留空数组并阻止保存。
+    const selected = Array.isArray(raw) ? raw.map(String) : param.key === 'recordTypes' ? DEFAULT_RECORD_TYPES : [];
     control = (
       <div className="flex flex-wrap gap-phi-4">
         {(param.options ?? []).map((option) => {
@@ -510,7 +547,7 @@ function TriggerParamField({ param, config, onChange }: {
                 checked={checked}
                 onChange={() => {
                   const next = checked ? selected.filter((item) => item !== option) : [...selected, option];
-                  onChange(param.key, next.length > 0 ? next : undefined);
+                  onChange(param.key, param.key === 'recordTypes' || next.length > 0 ? next : undefined);
                 }}
               />
               {option}
@@ -568,7 +605,21 @@ function parseJsonObject(text: string): Record<string, unknown> | null {
   }
 }
 
+function parseSteps(raw: WorkflowRunRow['steps']) {
+  type Step = { action: string; status: string; durationMs: number };
+  try {
+    const steps: unknown = typeof raw === 'string' ? JSON.parse(raw) : raw;
+    if (!Array.isArray(steps)) return [];
+    return steps.filter((step): step is Step => step && typeof step.action === 'string'
+      && typeof step.status === 'string' && Number.isFinite(step.durationMs));
+  } catch {
+    return [];
+  }
+}
+
 function RunHistoryDialog({ workflow, onClose }: { workflow: WorkflowRow; onClose: () => void }) {
+  const actions = useActionMetas();
+  const triggers = useTriggerMetas();
   const runs = useQuery({ queryKey: ['workflow-runs', workflow.id], queryFn: () => workflowsApi.runs(workflow.id) });
 
   return (
@@ -584,11 +635,33 @@ function RunHistoryDialog({ workflow, onClose }: { workflow: WorkflowRow; onClos
           <ul className="max-h-80 divide-y divide-border overflow-y-auto">
             {(runs.data ?? []).map((run: WorkflowRunRow) => {
               const status = runStatus(run.status);
+              const steps = parseSteps(run.steps);
+              const duration = Date.parse(run.finished_at ?? '') - Date.parse(run.started_at ?? '');
+              const eventType = parseJsonObject(run.trigger_event ?? '')?.type;
+              const trigger = typeof eventType === 'string' ? eventType : workflow.triggerType;
               return (
                 <li key={run.id} className="flex items-start gap-2 py-2 text-sm">
                   <Badge variant={status.variant}>{status.label}</Badge>
                   <div className="min-w-0 flex-1">
                     <p className="truncate font-mono text-xs text-muted-foreground">{run.trace_id}</p>
+                    <p className="text-xs">
+                      触发事件 {resolveTriggerLabel(triggers.items.find((item) => item.value === trigger) ?? { value: trigger })}
+                      {' · '}耗时 {Number.isFinite(duration) && duration >= 0 ? duration + ' ms' : '—'}
+                    </p>
+                    {steps.length > 0 && (
+                      <details className="mt-1">
+                        <summary className="cursor-pointer text-primary">查看步骤</summary>
+                        <p className="mt-1 text-xs text-muted-foreground">这次运行的每一步</p>
+                        <ol className="list-inside list-decimal">
+                          {steps.map((step, index) => (
+                            <li key={index}>
+                              <span>{resolveActionLabel(actions.items.find((item) => item.value === step.action) ?? { value: step.action })}</span>
+                              {' · '}{runStatus(step.status).label} · <span>{step.durationMs} ms</span>
+                            </li>
+                          ))}
+                        </ol>
+                      </details>
+                    )}
                     {run.error && <p className="mt-0.5 text-xs text-destructive">{run.error}</p>}
                   </div>
                   <span className="shrink-0 text-xs text-muted-foreground">
@@ -613,6 +686,12 @@ function RunWorkflowDialog({ workflow, onClose, onDone, onError }: {
   onDone: (message: string) => void;
   onError: (message: string) => void;
 }) {
+  const domains = useQuery({
+    queryKey: ['workflow-domains'],
+    queryFn: () => workflowsApi.meta('domainNames'),
+    retry: false,
+  });
+  const [domainId, setDomainId] = useState(0);
   const [domainName, setDomainName] = useState('');
   const [name, setName] = useState('www');
   const [type, setType] = useState('A');
@@ -629,7 +708,7 @@ function RunWorkflowDialog({ workflow, onClose, onDone, onError }: {
     setPending(true);
     try {
       const result = await workflowsApi.run(workflow.id, {
-        domainId: 0,
+        domainId,
         domainName: domainName.trim(),
         record: { name, type, value: value || undefined, oldValue: oldValue || undefined },
       });
@@ -650,8 +729,27 @@ function RunWorkflowDialog({ workflow, onClose, onDone, onError }: {
         </DialogHeader>
         <div className="grid gap-phi-6 sm:grid-cols-2">
           <div className="space-y-1.5 sm:col-span-2">
+            <Label htmlFor="run-known-domain">选择已有域名</Label>
+            <select
+              id="run-known-domain"
+              value={domainId}
+              className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
+              onChange={(event) => {
+                const id = Number(event.target.value);
+                const domain = domains.data?.find((item) => item.id === id);
+                setDomainId(domain ? id : 0);
+                setDomainName(domain?.value ?? '');
+                setValueFor({ domain: '', value: '' });
+                setOldValue('');
+              }}
+            >
+              <option value={0}>手动输入域名</option>
+              {(domains.data ?? []).map((domain) => typeof domain.id === 'number' && (
+                <option key={domain.id} value={domain.id}>{domain.label} #{domain.id}</option>
+              ))}
+            </select>
             <Label htmlFor="run-domain">域名</Label>
-            <Input id="run-domain" value={domainName} onChange={(event) => setDomainName(event.target.value)} placeholder="example.com" />
+            <Input id="run-domain" value={domainName} onChange={(event) => { setDomainId(0); setDomainName(event.target.value); }} placeholder="example.com" />
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="run-name">主机记录</Label>

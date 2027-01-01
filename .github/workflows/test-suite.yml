@@ -59,6 +59,43 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  compose-smoke:
+    name: Docker Compose smoke test
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build and check the local image
+        run: |
+          set -euo pipefail
+          if JWT_SECRET='' docker compose config --quiet 2>/dev/null; then
+            echo "Expected Compose to reject an empty JWT_SECRET"
+            exit 1
+          fi
+          export JWT_SECRET="$(openssl rand -hex 32)"
+          trap 'docker compose down --volumes' EXIT
+          mkdir -p data
+          sudo chown 1000:1000 data
+          docker compose config --quiet
+          docker compose build hidns
+          export HIDNS_IMAGE=hidns:local
+          export COMPOSE_FILE=docker-compose.hub.yml
+          docker compose up --no-build --pull never --wait --wait-timeout 120
+          docker compose exec -T hidns sh -ec 'test "$(id -u)" = 1000 && test ! -w /app && test -w /app/data'
+          curl -fsS http://127.0.0.1:3001/api/init/status | jq -e '.code == 0'
+          curl -fsS http://127.0.0.1:3001/api/init/db-config | jq -e '.data.type == "sqlite" and .data.sqlite.path == "/app/data/hidns.db"'
+          curl -fsS -H 'Content-Type: application/json' -d '{"type":"sqlite"}' http://127.0.0.1:3001/api/init/database | jq -e '.data.success'
+          docker compose exec -T hidns sh -ec 'test -s /app/data/hidns.db'
+          docker compose restart hidns
+          export COMPOSE_FILE=docker-compose.yml
+          docker compose up --no-build --wait --wait-timeout 120
+          curl -fsS http://127.0.0.1:3001/api/init/status | jq -e '.data.dbReachable'
+
   lint-and-build:
     name: Lint & Build
     runs-on: ubuntu-latest
@@ -303,6 +340,9 @@ jobs:
           BASE_URL: http://127.0.0.1:3001
           E2E_USERNAME: testuser
           E2E_PASSWORD: testpassword123
+          # 仅对上面新建的 SQLite 测试库执行域名增删改。
+          E2E_MUTATION: '1'
+          E2E_ACCOUNT_ID: '1'
         # 用 exec 而不是 run -- ...：pnpm run 会把 --project 参数吞掉，
         # 结果 playwright 跑了全部项目，firefox/webkit 未安装浏览器直接红。
         run: pnpm --filter dnsmgr-e2e exec playwright test --project=api --project=chromium
@@ -324,7 +364,7 @@ jobs:
   test-summary:
     name: Test Summary
     runs-on: ubuntu-latest
-    needs: [lint-and-build, unit-test-server, unit-test-client, test-sqlite, test-postgresql, test-mysql, e2e-test]
+    needs: [lint-and-build, unit-test-server, unit-test-client, test-sqlite, test-postgresql, test-mysql, e2e-test, compose-smoke]
     if: always()
     steps:
       - name: Generate test report
@@ -339,11 +379,15 @@ jobs:
           echo "| Test - SQLite | ${{ needs.test-sqlite.result }} |" >> $GITHUB_STEP_SUMMARY
           echo "| Test - PostgreSQL | ${{ needs.test-postgresql.result }} |" >> $GITHUB_STEP_SUMMARY
           echo "| Test - MySQL | ${{ needs.test-mysql.result }} |" >> $GITHUB_STEP_SUMMARY
+          echo "| Docker Compose | ${{ needs.compose-smoke.result }} |" >> $GITHUB_STEP_SUMMARY
           echo "| E2E Test | ${{ needs.e2e-test.result }} |" >> $GITHUB_STEP_SUMMARY
 
       - name: Check for failures
         run: |
-          if [[ "${{ needs.unit-test-server.result }}" == "failure" ]] || \
+          if [[ "${{ needs.lint-and-build.result }}" == "failure" ]] || \
+             [[ "${{ needs.e2e-test.result }}" == "failure" ]] || \
+             [[ "${{ needs.compose-smoke.result }}" == "failure" ]] || \
+             [[ "${{ needs.unit-test-server.result }}" == "failure" ]] || \
              [[ "${{ needs.unit-test-client.result }}" == "failure" ]] || \
              [[ "${{ needs.test-sqlite.result }}" == "failure" ]] || \
              [[ "${{ needs.test-postgresql.result }}" == "failure" ]] || \

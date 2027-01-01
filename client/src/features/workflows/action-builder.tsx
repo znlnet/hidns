@@ -31,7 +31,15 @@ const RISK_BADGE: Record<string, { label: string; variant: 'success' | 'warning'
   high: { label: '高风险', variant: 'destructive' },
 };
 
+interface ReferenceOptions {
+  variables: string[];
+  sampleValue?: string;
+  recordEvent?: boolean;
+}
+
 export interface ActionBuilderProps {
+  sampleValue?: string;
+  recordEvent?: boolean;
   /** 由 DSL 文本解析出来的动作节点 */
   nodes: WorkflowDslNode[];
   /** 回写：拿到的是完整的动作数组，父组件负责序列化进 DSL 文本 */
@@ -41,7 +49,7 @@ export interface ActionBuilderProps {
   parseError?: string | null;
 }
 
-export function ActionBuilder({ nodes, onChange, metas, parseError }: ActionBuilderProps) {
+export function ActionBuilder({ nodes, onChange, metas, parseError, sampleValue, recordEvent }: ActionBuilderProps) {
   // 默认展开第一条：绝大多数工作流只有一两个动作，进来看不到参数等于白搭
   const [selected, setSelected] = useState<number | null>(0);
   const rows = useMemo(() => readActionRows(nodes), [nodes]);
@@ -149,6 +157,11 @@ export function ActionBuilder({ nodes, onChange, metas, parseError }: ActionBuil
                 </pre>
               ) : (
                 <ActionParams
+                  references={{
+                    variables: [...new Set(rows.slice(0, index).flatMap((step) => step.saveAs ? [step.saveAs] : []))],
+                    sampleValue,
+                    recordEvent,
+                  }}
                   row={row}
                   metas={metas}
                   onChange={(next) => patchRow(index, next)}
@@ -170,7 +183,8 @@ export function ActionBuilder({ nodes, onChange, metas, parseError }: ActionBuil
 }
 
 /** 单条动作的参数表单（同时负责动作类型选择与变量名） */
-function ActionParams({ row, metas, onChange }: {
+function ActionParams({ row, metas, references, onChange }: {
+  references: ReferenceOptions;
   row: ActionDraftRow;
   metas: WorkflowActionMeta[];
   onChange: (next: ActionDraftRow) => void;
@@ -213,6 +227,7 @@ function ActionParams({ row, metas, onChange }: {
         <ActionParamField
           key={param.key}
           param={param}
+          references={references}
           paramLabels={paramLabels}
           row={row}
           onChange={(node) => {
@@ -238,7 +253,8 @@ function ActionParams({ row, metas, onChange }: {
 }
 
 /** 一个参数控件：控件类型由 meta 决定，写回的永远是 DSL 节点 */
-function ActionParamField({ param, paramLabels, row, onChange }: {
+function ActionParamField({ param, paramLabels, row, references, onChange }: {
+  references: ReferenceOptions;
   param: WorkflowActionParam;
   paramLabels: Record<string, string>;
   row: ActionDraftRow;
@@ -275,6 +291,9 @@ function ActionParamField({ param, paramLabels, row, onChange }: {
     control = (
       <div className="flex flex-wrap items-center gap-2">
         <Badge variant="outline" className="font-mono">引用 {argRefPath(node)}</Badge>
+        {argRefPath(node) === 'event.record.value' && references.sampleValue && (
+          <span className="break-all text-xs text-muted-foreground">最近记录值 · {references.sampleValue}</span>
+        )}
         <Button variant="ghost" size="sm" onClick={() => onChange(null)}>改为固定值</Button>
       </div>
     );
@@ -353,6 +372,19 @@ function ActionParamField({ param, paramLabels, row, onChange }: {
         {param.required ? <span className="text-destructive"> *</span> : null}
       </Label>
       {control}
+      {!argIsRef(node) && param.type === 'text' && (!param.source || param.allowFreeInput)
+        && (references.recordEvent || references.variables.length > 0) && (
+        <select
+          aria-label={label + '引用'}
+          className="rounded-md border border-input bg-background p-1 text-xs"
+          value=""
+          onChange={(event) => onChange({ kind: 'ref', path: event.target.value })}
+        >
+          <option value="" disabled>引用事件或变量…</option>
+          {references.recordEvent && <option value="event.record.value">记录新值</option>}
+          {references.variables.map((key) => <option key={key} value={'vars.' + key}>变量 {key}</option>)}
+        </select>
+      )}
       {hint ? <p className="text-xs text-muted-foreground">{hint}</p> : null}
       {invalid ? <p className="text-xs text-destructive">{invalid}</p> : null}
     </div>

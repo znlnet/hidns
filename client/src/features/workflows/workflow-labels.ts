@@ -56,7 +56,7 @@ const WORKFLOW_TEXT: Record<string, string> = {
   'workflow.param.record_types': '记录类型',
   'workflow.param.statuses': 'NS 状态',
   'workflow.param.within_days': '剩余天数阈值',
-  'workflow.hint.record_types': '只监听 A / AAAA（其余类型不产生事件）；不勾选等于两者都要',
+  'workflow.hint.record_types': '只监听 A / AAAA 记录，请至少选择一种类型。',
   'workflow.hint.statuses': '不勾选等于「只报状态不是 ok 的变化」',
   'workflow.hint.within_days': '域名到期前多少天触发，按天比较，同一天只触发一次',
   'workflow.param.domain_id': '域名',

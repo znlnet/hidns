@@ -1,3 +1,4 @@
+import { requestHost } from '../middleware/clientIP';
 /**
  * MCP 协议路由 — Streamable HTTP & SSE 端点
  *
@@ -83,8 +84,8 @@ function extractMethods(body: any): string[] {
  * 构造 OAuth 发现 URL（baseUrl 从请求推断，支持 CDN/反向代理）
  */
 function buildOAuthMetadataUrl(req: Request): string {
-  const protocol = req.headers['x-forwarded-proto'] || req.protocol;
-  const host = req.headers['x-forwarded-host'] || req.headers.host;
+  const protocol = req.protocol;
+  const host = requestHost(req);
   return `${protocol}://${host}/api/mcp/.well-known/oauth-protected-resource`;
 }
 
@@ -97,7 +98,7 @@ function buildOAuthMetadataUrl(req: Request): string {
  * 避免 SSE 流状态残留，处理完成后立即断开连接。
  */
 async function handleMcpRequest(req: Request, res: Response): Promise<void> {
-  const clientIp = req.headers['x-forwarded-for'] as string || req.socket.remoteAddress || 'unknown';
+  const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
   const startTime = Date.now();
 
   try {
@@ -230,7 +231,7 @@ async function handleMcpRequest(req: Request, res: Response): Promise<void> {
  * 4. 客户端收到 endpoint 事件后，用该 URL 发送 POST JSON-RPC 消息
  */
 async function handleSseGet(req: Request, res: Response): Promise<void> {
-  const clientIp = req.headers['x-forwarded-for'] as string || req.socket.remoteAddress || 'unknown';
+  const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
 
   try {
     const authValue = extractAuthValue(req);
@@ -309,7 +310,7 @@ async function handleSseGet(req: Request, res: Response): Promise<void> {
  * 3. McpServer 处理 JSON-RPC 并通过 SSE 流返回响应
  */
 async function handleSsePost(req: Request, res: Response): Promise<void> {
-  const clientIp = req.headers['x-forwarded-for'] as string || req.socket.remoteAddress || 'unknown';
+  const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
   const startTime = Date.now();
   const sessionId = req.query.sessionId as string;
 

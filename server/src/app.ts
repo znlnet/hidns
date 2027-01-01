@@ -1,4 +1,5 @@
 // config/env 在模块求值期就会加载 .env（见该文件末尾），这里保留 import 以固定求值顺序。
+import { updateEnabled } from './config/update';
 import { loadEnv } from './config/env';
 import { sendError } from './utils/http';
 loadEnv();
@@ -14,18 +15,7 @@ if (!process.env.DB_TYPE && !process.env.DB_PATH) {
 (function parseSeaArgs() {
   const args = process.argv.slice(2);
 
-  // 先扫描 -u 参数（默认 on），确保 -i 也能获取
-  let autoUpdate = 'on';
-  for (let i = 0; i < args.length; i++) {
-    if (args[i] === '-u' && i + 1 < args.length) {
-      const val = args[i + 1];
-      if (val === 'on' || val === 'off') {
-        autoUpdate = val;
-      }
-      break;
-    }
-  }
-  process.env.HIDNS_AUTO_UPDATE = autoUpdate === 'on' ? 'true' : 'false';
+  process.env.HIDNS_AUTO_UPDATE = updateEnabled(args) ? 'true' : 'false';
 
   for (let i = 0; i < args.length; i++) {
     if ((args[i] === '-p' || args[i] === '--port') && i + 1 < args.length) {
@@ -55,9 +45,9 @@ if (!process.env.DB_TYPE && !process.env.DB_PATH) {
             serviceArgs.push(a, allArgs[++j]);
           }
         }
-        // 未指定 -u 时默认追加 -u on
+        // 未指定 -u 时默认追加 -u off；自动更新必须显式 opt-in。
         if (!serviceArgs.includes('-u')) {
-          serviceArgs.push('-u', 'on');
+          serviceArgs.push('-u', 'off');
         }
         const argsStr = serviceArgs.length > 0 ? ' ' + serviceArgs.join(' ') : '';
 
@@ -210,7 +200,7 @@ import {
 } from './service/systemState';
 import { errorHandler } from './middleware/errorHandler';
 import { requestLogger, requestIdMiddleware } from './middleware/requestLogger';
-import { clientIPMiddleware } from './middleware/clientIP';
+import { clientIPMiddleware, parseTrustProxy } from './middleware/clientIP';
 
 // API 模块清单、初始化门禁与统一挂载集中在 server/src/api/（唯一注册点）
 import { createApiLayer } from './api';
@@ -229,7 +219,8 @@ import { startPublicSuffixJob, stopPublicSuffixJob } from './service/publicSuffi
 import { startProviderLinesJob, stopProviderLinesJob } from './service/providerLinesJob';
 import { NSMonitorOperations } from './db/bal/business-adapter';
 import { startResourcePruneJob } from './service/resource/prune';
-import { checkForUpdate, downloadUpdate } from './service/autoUpdater';
+import { checkForUpdate, installUpdate } from './service/autoUpdater';
+import { isSea } from 'node:sea';
 
 // 读取 package.json 获取版本信息
 import { readFileSync } from 'fs';
@@ -305,14 +296,7 @@ const PORT = parseInt(process.env.PORT || '3001', 10);
 // Trust proxy - enables correct req.protocol and req.ip behind reverse proxies
 const trustProxy = (process.env.TRUST_PROXY ?? '').trim();
 if (trustProxy !== '') {
-  // 原样把字符串塞给 express 会在 'true' 时报 "invalid IP address: true" 直接崩溃；
-  // 这里做一次归一化：true/false、数字（跳数）、其余按逗号分隔的地址段。
-  let parsed: boolean | number | string[] = [trustProxy];
-  if (/^(true|1)$/i.test(trustProxy)) parsed = true;
-  else if (/^(false|0)$/i.test(trustProxy)) parsed = false;
-  else if (/^\d+$/.test(trustProxy)) parsed = Number(trustProxy);
-  else parsed = trustProxy.split(',').map((item) => item.trim()).filter(Boolean);
-  app.set('trust proxy', parsed);
+  app.set('trust proxy', parseTrustProxy(trustProxy));
 } else if (process.env.NODE_ENV === 'production') {
   app.set('trust proxy', [
     'loopback',
@@ -807,9 +791,7 @@ async function initializeApp() {
 function startAutoUpdateCheck(): void {
   if (process.env.HIDNS_AUTO_UPDATE !== 'true') return;
 
-  // 判断是否 SEA 二进制（process.execPath 不是 node 本身）
-  const isSea = !process.execPath.endsWith('node') && !process.execPath.endsWith('node.exe');
-  if (!isSea) {
+  if (!isSea()) {
     log.info('Auto-update skipped: not running as SEA binary');
     return;
   }
@@ -818,30 +800,12 @@ function startAutoUpdateCheck(): void {
 
   async function doCheck(): Promise<void> {
     try {
-      const result = await checkForUpdate();
-      if (result.hasUpdate && result.downloadUrl) {
-        log.info(`Update available: ${result.currentVersion} → ${result.latestVersion}`);
-        console.log(`\n📦 Update available: ${result.currentVersion} → ${result.latestVersion}`);
-        console.log(`   Release: ${result.releaseName || result.latestVersion}`);
-        console.log(`   Downloading...`);
-
-        const scriptPath = await downloadUpdate(result.downloadUrl);
-
-        console.log(`✅ Update downloaded. Restarting in 3 seconds...\n`);
-
-        // Spawn restart script and exit
-        const { spawn } = require('child_process');
-        if (process.platform === 'win32') {
-          spawn('cmd.exe', ['/c', scriptPath], { detached: true, stdio: 'ignore' }).unref();
-        } else {
-          spawn('/bin/sh', [scriptPath], { detached: true, stdio: 'ignore' }).unref();
-        }
-
-        // Give the script a moment to start, then exit
-        setTimeout(() => process.exit(0), 500);
-      } else if (result.error) {
-        log.debug(`Update check failed: ${result.error}`);
-      }
+      const update = await checkForUpdate();
+      if (!update) return;
+      log.info('Downloading release', { version: update.version });
+      await installUpdate(update);
+      log.info('Verified update, restarting');
+      setTimeout(() => process.exit(0), 500);
     } catch (err: any) {
       log.error('Auto-update check error', { error: err.message });
     }

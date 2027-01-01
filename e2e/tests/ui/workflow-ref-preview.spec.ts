@@ -42,11 +42,10 @@ test('引用参数显示最近一次事件里的真实值', async ({ page }) => 
 
     await page.goto('/dash/workflows');
     const row = page.locator('tr', { hasText: name });
-    await row.getByText('编辑').click();
-
-    // 记录值参数是 ref(event.record.value)，应显示为「记录值 · 9.9.9.9」
-    const valueParam = page.locator('.workflow-param', { hasText: '记录值' });
-    await expect(valueParam.getByText(/9\.9\.9\.9/)).toBeVisible();
+    await row.getByRole('button', { name: '编辑 ' + name }).click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog.getByText('引用 event.record.value')).toBeVisible();
+    await expect(dialog.getByText('最近记录值 · 9.9.9.9')).toBeVisible();
   } finally {
     await page.request.delete(`/api/workflows/${id}`);
   }

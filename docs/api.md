@@ -22,7 +22,9 @@ Base URL: `http://<部署地址>:3001/api`
 | `[]`（空数组） | **不限制域名**（向后兼容 ddns-go 等只填令牌的外部工具） |
 | `[1,2,3]` | 白名单：仅可访问列出的域名 |
 
-> 这是「默认放开」的语义：如果将来收紧令牌创建时的校验，务必同步 `routes/tokens.ts` 的创建校验与本文，否则空数组会等价于通配令牌。
+以上是读取历史令牌的语义。创建时必须提供非空域名白名单。更新时省略 `allowed_domains` 保留原值。两个接口均拒绝提交空数组、非正整数或格式错误的 ID（400），并校验每个域名是否属于当前用户的可访问范围（403）。正整数的十进制字符串会转换为数字。
+
+修改名称或服务权限时，未提交的 `start_time` 和 `end_time` 保持不变。显式提交 `null` 或空字符串可清除对应的时间限制。
 
 ### 分页口径（统一约定）
 
@@ -308,6 +310,8 @@ Base URL: `http://<部署地址>:3001/api`
 | PUT | `/api/accounts/:id` | 更新账号 `{ name?, config?, remark?, team_id?, type? }` |
 | DELETE | `/api/accounts/:id` | 删除账号 |
 | PATCH | `/api/accounts/:id/toggle-enabled` | 切换账号启用状态 `{ enabled: boolean }` |
+
+账号列表与详情始终移除 Provider 标记为 hidden 的配置。只有以 JWT 登录、可管理该账号的管理员在 `showDnsProviderSecrets` 为布尔值 `true` 时可查看普通凭据。团队只读成员与 API 令牌始终看到掩码。
 
 ---
 
@@ -773,7 +777,7 @@ Content-Type: `application/rdap+json`
 |------|------|------|
 | GET | `/api/tokens` | 列出用户 API Token |
 | POST | `/api/tokens` | 创建 Token `{ name, allowed_domains, allowed_services?, max_role?, start_time?, end_time? }`；`allowed_services` 未传默认 `["*"]`（与创建者同权限），`max_role` 不得高于创建者角色（超出返回 403、非法值 400） |
-| PUT | `/api/tokens/:id` | 更新 Token `{ name?, allowed_domains?, start_time?, end_time? }` |
+| PUT | `/api/tokens/:id` | 更新 Token `{ name?, allowed_domains?, allowed_services?, start_time?, end_time? }` |
 | DELETE | `/api/tokens/:id` | 删除 Token |
 | PATCH | `/api/tokens/:id/status` | 切换 Token 状态 `{ is_active }` |
 | GET | `/api/tokens/domains` | 获取用户可访问的域名列表 |

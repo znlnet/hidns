@@ -12,9 +12,9 @@ describe('resolveWebAuthnConfig', () => {
     expect(cfg).toEqual({ rpID: 'dns.example.com', origin: 'https://dns.example.com' });
   });
 
-  it('反向代理场景使用 X-Forwarded-*', () => {
+  it('不信任直连请求携带的 X-Forwarded-*', () => {
     const cfg = resolveWebAuthnConfig(fakeReq('127.0.0.1:3001', { 'x-forwarded-host': 'dns.example.com', 'x-forwarded-proto': 'https' }));
-    expect(cfg).toEqual({ rpID: 'dns.example.com', origin: 'https://dns.example.com' });
+    expect(cfg).toEqual({ rpID: '127.0.0.1', origin: 'http://127.0.0.1:3001' });
   });
 
   it('带端口时 RP ID 去掉端口，Origin 保留', () => {

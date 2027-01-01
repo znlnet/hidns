@@ -126,6 +126,19 @@ describe('条件：可视化 ↔ JSON 互转', () => {
     });
   });
 
+  it('新增空条件、切换字段或清空字符串后仍可在表单中编辑', () => {
+    const row = { field: 'event.record.type', op: '==', value: '' };
+    const draft: ConditionDraft = { join: 'and', negate: false, rows: [row] };
+    expect(nodeToDraft(draftToNode(draft))).toEqual(draft);
+    draft.rows.push({ ...row, field: 'event.record.value' });
+    expect(nodeToDraft(draftToNode(draft))).toEqual(draft);
+    expect(nodeToDraft({
+      kind: 'compare', op: 'in',
+      left: { kind: 'ref', path: row.field },
+      right: { kind: 'literal', value: ['A', ''] },
+    })).toBeNull();
+  });
+
   it('无法无损表达的条件不转表单（保持 JSON 原样）', () => {
     // 含算术：表单表达不了
     expect(nodeToDraft({

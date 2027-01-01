@@ -252,13 +252,14 @@ function parseCompareRow(node: WorkflowDslNode): ConditionRow | null {
       ? false
       : rawValue === null
         ? field.type === 'number'
-        : matchesFieldType(rawValue) && roundTripSafe(rawValue);
+        // 切换字段或新增条件时，尚未输入的字符串会写成空字面量。
+        // 标量能原样写回，只有 in 数组会在拆分时过滤空项。
+        : matchesFieldType(rawValue) && (rawValue === '' || roundTripSafe(rawValue));
   if (!valueOk) return null;
 
   return {
     field: left.path ?? CONDITION_FIELDS[0].path,
     op: String(node.op ?? '=='),
-    // 空字符串在表单里与「未填」同形，无法往返，交给上层保留 JSON
     value: Array.isArray(rawValue) ? rawValue.join(', ') : String(rawValue ?? ''),
   };
 }

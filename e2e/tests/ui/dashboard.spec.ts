@@ -23,14 +23,14 @@ test.describe('Dashboard', () => {
   });
 
   test('should render the navigation entries', async ({ page }) => {
-    const body = page.locator('body');
-    await expect(body).toContainText(/Domains|域名/i);
-    await expect(body).toContainText(/DNS Accounts|账号/i);
+    const nav = page.getByRole('navigation', { name: '主导航' });
+    await expect(nav.getByRole('link', { name: '域名', exact: true })).toHaveAttribute('href', '/dash/domains');
+    await expect(nav.getByRole('link', { name: 'DNS 账户', exact: true })).toHaveAttribute('href', '/dash/accounts');
   });
 
   test('should navigate to the domains page', async ({ page }) => {
-    await page.goto('/domains', { waitUntil: 'networkidle' });
-    expect(page.url()).not.toContain('/login');
+    await page.getByRole('navigation', { name: '主导航' }).getByRole('link', { name: '域名', exact: true }).click();
+    await expect(page).toHaveURL(/\/dash\/domains$/);
     await expect(page.locator('body')).toContainText(/Domain|域名/i);
   });
 });

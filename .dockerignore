@@ -76,3 +76,21 @@ tmp/
 temp/
 *.tmp
 
+
+# Local credentials, runtime state and generated bundles
+**/.env
+**/.env.*
+**/*.sqlite*
+**/*.db
+**/*.db-*
+**/*.key
+**/*.pem
+**/dist-bundle
+/data/
+**/logs/
+/ai-censorship/
+/docs/
+/.archify/
+/.trae/
+/*.jpg
+/*.png

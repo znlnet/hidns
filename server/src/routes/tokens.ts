@@ -12,6 +12,25 @@ import { createLogger } from '../lib/logger';
 const log = createLogger('HTTP').sub('Route').sub('Tokens');
 const router = Router();
 
+// 创建和修改共享相同的权限边界。旧令牌的空数组有通配语义，不能再通过写接口生成。
+async function validateDomainScope(req: Request, res: Response, input: unknown): Promise<number[] | undefined> {
+  const ids = normalizeTokenDomains(input);
+  if (!Array.isArray(input) || !ids.length || ids.length !== input.length) {
+    sendError(res, 'allowed_domains must contain valid positive domain IDs', 400);
+    return;
+  }
+  const { userId, role } = req.user!;
+  const teamIds = await TeamOperations.getTeamIdsByUserId(userId);
+  const domains = await DomainOperations.getAccessibleDomains({ userId, teamIds, isSuper: normalizeRole(role) >= 3 });
+  const accessible = new Set(domains.map(row => Number((row as { id: unknown }).id)));
+  const denied = ids.filter(id => !accessible.has(id));
+  if (denied.length) {
+    sendError(res, 'No permission for domains: ' + denied.join(', '), 403);
+    return;
+  }
+  return ids;
+}
+
 /**
  * @swagger
  * /api/tokens:
@@ -99,7 +118,7 @@ router.get('/', authMiddleware, noTokenAuth('token management'), async (req: Req
  *                 type: array
  *                 items:
  *                   type: number
- *                 description: List of allowed domain IDs (empty array means all domains)
+ *                 description: Non-empty list of accessible domain IDs
  *               start_time:
  *                 type: string
  *                 format: date-time
@@ -147,44 +166,22 @@ router.post('/', authMiddleware, noTokenAuth('token management'), async (req: Re
   }
 
   const userRole = normalizeRole(req.user!.role);
-  const domainIds = normalizeTokenDomains(allowed_domains);
-  if (domainIds.length === 0) {
-    res.status(400).json({ code: 400, msg: 'allowed_domains must contain at least one valid domain id' });
-    return;
-  }
+  try {
+    const domainIds = await validateDomainScope(req, res, allowed_domains);
+    if (!domainIds) return;
 
-  // 归属校验：白名单里的域名必须是创建者能读到的，否则可以塞入别人的域名 id，
-  // 再靠令牌读取跨租户域名信息（渗透测试 A-4）。口径与 GET /domains 的可见性一致。
-  {
-    const role = normalizeRole(req.user!.role);
-    const isSuperRole = role >= 3;
-    const teamIds = await TeamOperations.getTeamIdsByUserId(req.user!.userId);
-    const accessible = await DomainOperations.getAccessibleDomains({
-      userId: req.user!.userId,
-      teamIds,
-      isSuper: isSuperRole,
+    // 服务权限与角色上限：创建时即可表达，且不得越过创建者自身权限。
+    // 历史实现把 allowed_services 硬编码为 ['*']、max_role 取创建者角色，导致「创建时无法限制、更新时才能改」。
+    const policy = resolveTokenPolicy({
+      allowedServices: allowed_services,
+      maxRole: max_role,
+      userRole,
     });
-    const accessibleIds = new Set(accessible.map((row) => Number((row as { id: unknown }).id)));
-    const inaccessible = domainIds.filter((id) => !accessibleIds.has(id));
-    if (inaccessible.length > 0) {
-      sendError(res, 'No permission for domains: ' + inaccessible.join(', '), 403);
+    if (!policy.ok) {
+      res.status(policy.status).json({ code: policy.status, msg: policy.message });
       return;
     }
-  }
 
-  // 服务权限与角色上限：创建时即可表达，且不得越过创建者自身权限。
-  // 历史实现把 allowed_services 硬编码为 ['*']、max_role 取创建者角色，导致「创建时无法限制、更新时才能改」。
-  const policy = resolveTokenPolicy({
-    allowedServices: allowed_services,
-    maxRole: max_role,
-    userRole,
-  });
-  if (!policy.ok) {
-    res.status(policy.status).json({ code: policy.status, msg: policy.message });
-    return;
-  }
-
-  try {
     const result = await createUserToken(req.user!.userId, {
       name,
       allowed_domains: domainIds,
@@ -361,7 +358,7 @@ router.patch('/:id/status', authMiddleware, noTokenAuth('token management'), asy
  *                 type: array
  *                 items:
  *                   type: number
- *                 description: List of allowed domain IDs (empty array means all domains)
+ *                 description: Non-empty list of accessible domain IDs
  *               allowed_services:
  *                 type: array
  *                 items:
@@ -407,9 +404,11 @@ router.put('/:id', authMiddleware, noTokenAuth('token management'), async (req: 
       nextServices = policy.services;
     }
 
+    const ids = allowed_domains === undefined ? undefined : await validateDomainScope(req, res, allowed_domains);
+    if (allowed_domains !== undefined && !ids) return;
     await updateTokenPermissions(tokenId, req.user!.userId, {
       name,
-      allowed_domains,
+      allowed_domains: ids,
       allowed_services: nextServices,
       start_time,
       end_time,

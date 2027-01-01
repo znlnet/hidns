@@ -23,7 +23,7 @@ vi.mock('../../session/use-session', () => ({
   isAdminUser: () => true,
 }));
 
-const token = { id: 1, name: 'DDNS-家庭', allowed_domains: [3], allowed_services: ['dns'], max_role: 1, is_active: true };
+const token = { id: 1, name: 'DDNS-家庭', end_time: '2030-05-20T16:00', allowed_domains: [3], allowed_services: ['dns'], max_role: 1, is_active: true };
 
 function renderPage() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
@@ -46,7 +46,7 @@ describe('TokensPage 编辑', () => {
     vi.mocked(updateToken).mockResolvedValue({ code: 0, msg: 'success', data: null });
     renderPage();
 
-    await user.click(await screen.findByRole('button', { name: '编辑 DDNS-家庭' }));
+    await user.click(await screen.findByRole('button', { name: '编辑 DDNS-家庭' }, { timeout: 5000 }));
     expect(await screen.findByText('编辑 API 令牌')).toBeTruthy();
 
     const nameInput = screen.getByLabelText('名称');
@@ -54,6 +54,18 @@ describe('TokensPage 编辑', () => {
     await user.type(nameInput, 'DDNS-新');
     await user.click(screen.getByRole('button', { name: '保存' }));
 
-    await waitFor(() => expect(updateToken).toHaveBeenCalledWith(1, expect.objectContaining({ name: 'DDNS-新' })));
+    await waitFor(() => expect(updateToken).toHaveBeenCalledWith(1, expect.objectContaining({ name: 'DDNS-新', end_time: undefined })));
+  });
+
+  it('主动清空失效时间时发送空字符串', async () => {
+    const user = userEvent.setup();
+    vi.mocked(updateToken).mockResolvedValue({ code: 0, msg: 'success', data: null });
+    renderPage();
+    await user.click(await screen.findByRole('button', { name: '编辑 DDNS-家庭' }, { timeout: 5000 }));
+    const field = await screen.findByLabelText('失效时间（可选）');
+    expect((field as HTMLInputElement).value).toBe(token.end_time);
+    await user.clear(field);
+    await user.click(screen.getByRole('button', { name: '保存' }));
+    await waitFor(() => expect(updateToken).toHaveBeenCalledWith(1, expect.objectContaining({ end_time: '' })));
   });
 });

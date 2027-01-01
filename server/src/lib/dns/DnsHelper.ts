@@ -40,13 +40,6 @@ export function isStubProvider(type: string): boolean {
   return STUB_TYPES.has(type);
 }
 
-function sanitizeArgs(args: unknown[]): unknown[] {
-  return args.map((arg) => {
-    if (typeof arg === 'string' && arg.length > 500) return arg.substring(0, 500) + '...';
-    return arg;
-  });
-}
-
 const ADAPTER_METHODS = new Set([
   'check', 'getDomainList', 'getDomainRecords', 'getDomainRecordInfo',
   'addDomainRecord', 'updateDomainRecord', 'deleteDomainRecord',
@@ -64,7 +57,7 @@ function createLoggingAdapter(adapter: DnsAdapter, providerType: string): DnsAda
       const methodName = String(prop);
       return async (...args: unknown[]) => {
         const start = Date.now();
-        log.sub('AdapterProxy').sub(providerType).sub(methodName).tag('CALL').debug('Adapter method called', { args: sanitizeArgs(args) });
+        log.sub('AdapterProxy').sub(providerType).sub(methodName).tag('CALL').debug('Adapter method called', { argumentCount: args.length });
         try {
           const result = await original.apply(target, args);
           log.sub('AdapterProxy').sub(providerType).sub(methodName).tag('SUCCESS').debug('Adapter method completed', { durationMs: Date.now() - start });

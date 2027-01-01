@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { openEditor, chooseAction } from './workflow-helpers';
 
 /**
  * 设计 §1153 的前端义务：域名变动触发器与记录写动作互斥。
@@ -10,35 +11,24 @@ test.beforeEach(async ({ page }) => {
 
 test.setTimeout(60_000);
 
-async function openEditorWithTrigger(page: import('@playwright/test').Page, triggerLabel: string) {
-  await page.goto('/dash/workflows');
-  await page.getByText('新建工作流').click();
-  await page.locator('.t-form__item', { hasText: '触发器' }).first().locator('.t-select').click();
-  await page.locator('.t-popup').getByText(triggerLabel).last().click();
-}
-
 test('「域名信息变更」触发器的动作列表里没有记录写动作', async ({ page }) => {
-  await openEditorWithTrigger(page, '域名信息变更');
-  await page.locator('.workflow-action-row .t-select').first().click();
-
-  const popup = page.locator('.t-popup').last();
-  await expect(popup.getByText('列出解析记录').last()).toBeVisible();
-  await expect(popup.getByText('新增解析记录')).toHaveCount(0);
-  await expect(popup.getByText('更新解析记录')).toHaveCount(0);
+  const dialog = await openEditor(page, undefined, '域名信息变更');
+  await dialog.getByRole('combobox', { name: '动作类型' }).click();
+  await expect(page.getByRole('option', { name: '列出解析记录' })).toBeVisible();
+  for (const name of ['新增解析记录', '更新解析记录', '更新源站组源站（整组替换）']) {
+    await expect(page.getByRole('option', { name })).toHaveCount(0);
+  }
 });
 
 test('「解析记录变更」触发器的动作列表里有记录写动作', async ({ page }) => {
-  await openEditorWithTrigger(page, '解析记录变更');
-  await page.locator('.workflow-action-row .t-select').first().click();
-  await expect(page.locator('.t-popup').last().getByText('新增解析记录').last()).toBeVisible();
+  const dialog = await openEditor(page);
+  await dialog.getByRole('combobox', { name: '动作类型' }).click();
+  await expect(page.getByRole('option', { name: '新增解析记录' })).toBeVisible();
 });
 
 test('已选记录写动作时，「域名信息变更」触发器不可选', async ({ page }) => {
-  await openEditorWithTrigger(page, '解析记录变更');
-  await page.locator('.workflow-action-row .t-select').first().click();
-  await page.locator('.t-popup').getByText('新增解析记录').last().click();
-
-  await page.locator('.t-form__item', { hasText: '触发器' }).first().locator('.t-select').click();
-  const option = page.locator('.t-popup .t-select-option', { hasText: '域名信息变更' }).last();
-  await expect(option).toHaveClass(/is-disabled|t-is-disabled/);
+  const dialog = await openEditor(page);
+  await chooseAction(page, '新增解析记录');
+  await dialog.locator('#wf-trigger').click();
+  await expect(page.getByRole('option', { name: '域名信息变更' })).toBeDisabled();
 });

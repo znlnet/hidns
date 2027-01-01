@@ -1,0 +1,36 @@
+services:
+  hidns:
+    image: ${HIDNS_IMAGE:-znle/hidns:latest}
+    container_name: hidns
+    restart: unless-stopped
+    init: true
+    ports:
+      # 仅允许本机反向代理访问；不要直接暴露到公网。
+      - "127.0.0.1:3001:3001"
+    volumes:
+      - ./data:/app/data
+    environment:
+      NODE_ENV: production
+      PORT: "3001"
+      # 初次安装由向导默认选择 SQLite，在 /app/data 中持久化。保留已有实例的数据库配置。
+      DATA_DIR: /app/data
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env (at least 32 characters)}
+      COOKIE_SECURE: ${COOKIE_SECURE:-true}
+      TRUST_PROXY: ${TRUST_PROXY:-1}
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "require('http').get('http://localhost:3001/api/init/status', (r) => {process.exit(r.statusCode === 200 ? 0 : 1)})"
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s

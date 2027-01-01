@@ -1,0 +1,43 @@
+name: HiDNS Docker Hub
+on:
+  push:
+    branches: ['publish/hidns-74b563e46d6b']
+permissions:
+  contents: read
+jobs:
+  build-test-push:
+    if: github.repository == 'znlnet/hidns' && github.ref == 'refs/heads/publish/hidns-74b563e46d6b'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 74b563e46d6b75c846631f56af6396396668c563
+          persist-credentials: false
+      - name: Build and test the exact Linux AMD64 image
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "74b563e46d6b75c846631f56af6396396668c563"
+          bash build.sh --test
+          test "$(docker image inspect hidns:local --format '{{.Os}}/{{.Architecture}}')" = linux/amd64
+      - name: Publish the tested image and verify digest
+        env:
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          : "${DOCKERHUB_TOKEN:?Missing DOCKERHUB_TOKEN}"
+          export DOCKER_CONFIG="$(mktemp -d)"
+          trap 'rm -rf -- "$DOCKER_CONFIG"' EXIT
+          token="$DOCKERHUB_TOKEN"
+          unset DOCKERHUB_TOKEN
+          printf '%s' "$token" | docker login docker.io --username znle --password-stdin
+          unset token
+          target="docker.io/znle/hidns:sha-74b563e46d6b"
+          id=$(docker image inspect hidns:local --format '{{.Id}}')
+          docker tag "$id" "$target"
+          docker push "$target" | tee "$RUNNER_TEMP/hidns-push.log"
+          digest=$(awk '{for (i=1; i<NF; i++) if ($i=="digest:") print $(i+1)}' "$RUNNER_TEMP/hidns-push.log" | tail -1)
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          remote=$(docker buildx imagetools inspect "$target" | awk '/^Digest:/ {print $2}')
+          test "$remote" = "$digest"
+          printf 'Verified %s\n' "$digest" >> "$GITHUB_STEP_SUMMARY"

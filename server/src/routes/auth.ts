@@ -22,7 +22,7 @@ import { createLogger } from '../lib/logger';
 import { UserOperations, OAuthOperations, TwoFAOperations, SettingsOperations, UserPreferencesOperations, DomainOperations } from '../db/bal/business-adapter';
 import { requires2FA, has2FAEnabled, validatePassword, getSecurityPolicy, SecurityPolicy } from '../service/securityPolicy';
 import { verifyTrustedDevice, addTrustedDevice, DeviceInfo } from '../service/deviceTrust';
-import { getRequestIP } from '../middleware/clientIP';
+import { getRequestIP, requestHost } from '../middleware/clientIP';
 import db from '../db/bal/business-adapter';
 import { sendError, sendInternalError, sendSuccess } from '../utils/http';
 
@@ -91,28 +91,6 @@ function decryptPassword(encryptedPassword: string): string {
 }
 
 /**
- * 从请求中解析客户端原始协议（支持多层反向代理）
- *
- * X-Forwarded-Proto 格式：
- *   单层代理: https
- *   多层代理: https, http, http  ← 取第一个值（最外层原始协议）
- *   无代理: 直接从 req.protocol 获取
- */
-function getClientProtocol(req: Request): string {
-  const forwardedProto = req.headers['x-forwarded-proto'];
-
-  if (Array.isArray(forwardedProto)) {
-    return forwardedProto[0].split(',')[0].trim();
-  }
-
-  if (forwardedProto) {
-    return forwardedProto.split(',')[0].trim();
-  }
-
-  return req.protocol || 'http';
-}
-
-/**
  * Set secure httpOnly cookie for JWT token
  *
  * secure flag behavior:
@@ -129,7 +107,7 @@ function setAuthCookie(res: Response, token: string): void {
   if (cookieSecureEnv !== undefined && cookieSecureEnv !== '') {
     secureFlag = cookieSecureEnv === 'true';
   } else {
-    secureFlag = getClientProtocol(res.req!) === 'https';
+    secureFlag = res.req!.protocol === 'https';
   }
 
   res.cookie('token', token, {
@@ -1281,8 +1259,8 @@ router.post('/oauth/start', async (req: Request, res: Response) => {
     assertOAuthEnabled(config);
 
     // Force redirectUri to use the fixed callback endpoint
-    const protocol = req.headers['x-forwarded-proto'] || req.protocol;
-    const host = req.headers['x-forwarded-host'] || req.get('host');
+    const protocol = req.protocol;
+    const host = requestHost(req);
     const baseUrl = `${protocol}://${host}`;
     config.redirectUri = `${baseUrl}/oauth/callback`;
 
@@ -1334,8 +1312,8 @@ router.post('/oauth/start-bind', authMiddleware, async (req: Request, res: Respo
     assertOAuthEnabled(config);
 
     // Force redirectUri to use the fixed callback endpoint
-    const protocol = req.headers['x-forwarded-proto'] || req.protocol;
-    const host = req.headers['x-forwarded-host'] || req.get('host');
+    const protocol = req.protocol;
+    const host = requestHost(req);
     const baseUrl = `${protocol}://${host}`;
     config.redirectUri = `${baseUrl}/oauth/callback`;
 
@@ -1482,8 +1460,8 @@ router.post('/oauth/callback', async (req: Request, res: Response) => {
     const provider = stateEntry.provider;
 
     // Force redirectUri to use the fixed callback endpoint
-    const protocol = req.headers['x-forwarded-proto'] || req.protocol;
-    const host = req.headers['x-forwarded-host'] || req.get('host');
+    const protocol = req.protocol;
+    const host = requestHost(req);
     const baseUrl = `${protocol}://${host}`;
     config.redirectUri = `${baseUrl}/oauth/callback`;
 
@@ -2108,7 +2086,7 @@ router.put('/preferences/pinned-domains', authMiddleware, async (req: Request, r
 router.post('/logout', authMiddleware, (req: Request, res: Response) => {
   res.clearCookie('token', {
     httpOnly: true,
-    secure: getClientProtocol(req) === 'https',
+    secure: req.protocol === 'https',
     sameSite: 'strict',
     path: '/',
   });

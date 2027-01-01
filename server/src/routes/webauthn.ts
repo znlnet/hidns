@@ -1,3 +1,4 @@
+import { requestHost } from '../middleware/clientIP';
 import { Router, Request, Response } from 'express';
 import { generateRegistrationOptions, verifyRegistrationResponse, generateAuthenticationOptions, verifyAuthenticationResponse } from '@simplewebauthn/server';
 import { authMiddleware, noTokenAuth } from '../middleware/auth';
@@ -27,10 +28,8 @@ const rpName = 'HiDNS';
  * 显式设置 WEBAUTHN_RP_ID / WEBAUTHN_ORIGIN 时仍以环境变量为准。
  */
 export function resolveWebAuthnConfig(req: Request): { rpID: string; origin: string } {
-  const forwardedHost = String(req.headers['x-forwarded-host'] ?? '').split(',')[0].trim();
-  const host = forwardedHost || req.get('host') || 'localhost';
-  const forwardedProto = String(req.headers['x-forwarded-proto'] ?? '').split(',')[0].trim();
-  const proto = forwardedProto || req.protocol || 'http';
+  const host = requestHost(req);
+  const proto = req.protocol || 'http';
   const hostname = host.replace(/:\d+$/, '');
   const rpID = process.env.WEBAUTHN_RP_ID || hostname || 'localhost';
   const origin = process.env.WEBAUTHN_ORIGIN || `${proto}://${host}`;

@@ -4,7 +4,7 @@ import { test, expect, request as playwrightRequest, type APIRequestContext } fr
  * Domains API E2E
  *
  * 鉴权方式：Cookie 会话（服务端 setAuthCookie），响应体不含 token。
- * 读路径默认执行；写路径需要可用的真实提供商账号，用 E2E_MUTATION=1 显式开启。
+ * 写路径只操作本组创建的临时域名，由 E2E_MUTATION=1 显式开启。
  */
 
 const BASE_URL = process.env.BASE_URL || 'http://localhost:3000';
@@ -13,6 +13,8 @@ const PASSWORD = process.env.E2E_PASSWORD || 'admin';
 const MUTATION = process.env.E2E_MUTATION === '1';
 
 test.describe('Domains API', () => {
+  test.describe.configure({ mode: 'serial' });
+  let createdId: number | undefined;
   let api: APIRequestContext;
   let loggedIn = false;
   let firstDomainId: number | undefined;
@@ -20,10 +22,12 @@ test.describe('Domains API', () => {
   test.beforeAll(async () => {
     api = await playwrightRequest.newContext({ baseURL: BASE_URL });
     const login = await api.post('/api/auth/login', { data: { username: USERNAME, password: PASSWORD } });
-    loggedIn = login.status() === 200;
+    loggedIn = login.ok() && (await login.json()).code === 0;
+    if (process.env.CI) expect(loggedIn).toBe(true);
   });
 
   test.afterAll(async () => {
+    if (createdId) await api.delete('/api/domains/' + createdId);
     await api?.dispose();
   });
 
@@ -67,29 +71,36 @@ test.describe('Domains API', () => {
     expect(body.data ?? null).toBeNull();
   });
 
-  // 写路径：需要真实的提供商账号（虚拟/真实都能满足），默认不开，避免污染环境
   test('should create a new domain', async () => {
-    test.skip(!MUTATION, '需要可用的提供商账号，设置 E2E_MUTATION=1 开启');
-
+    test.skip(!MUTATION, '写入测试需要 E2E_MUTATION=1');
     const response = await api.post('/api/domains', {
-      data: { name: 'e2e-created.example', accountId: Number(process.env.E2E_ACCOUNT_ID || 1) },
+      data: { name: 'e2e-' + Date.now() + '.example', account_id: Number(process.env.E2E_ACCOUNT_ID || 1) },
     });
-    expect([200, 201]).toContain(response.status());
+    expect(response.ok()).toBe(true);
+    const body = await response.json();
+    expect(body).toMatchObject({ code: 0, data: { added: 1 } });
+    expect(body.data.id).toBeGreaterThan(0);
+    createdId = body.data.id;
   });
 
   test('should update domain', async () => {
-    test.skip(!MUTATION, '需要可用的提供商账号，设置 E2E_MUTATION=1 开启');
-    test.skip(firstDomainId === undefined, '没有可用的域名');
-
-    const response = await api.put(`/api/domains/${firstDomainId}`, { data: { remark: 'e2e' } });
+    test.skip(!MUTATION, '写入测试需要 E2E_MUTATION=1');
+    expect(createdId).toBeDefined();
+    const response = await api.put('/api/domains/' + createdId, { data: { remark: 'e2e' } });
     expect(response.status()).toBe(200);
+    expect((await response.json()).code).toBe(0);
+    const saved = await api.get('/api/domains/' + createdId);
+    expect((await saved.json()).data.remark).toBe('e2e');
   });
 
   test('should delete domain', async () => {
-    test.skip(!MUTATION, '需要可用的提供商账号，设置 E2E_MUTATION=1 开启');
-    test.skip(firstDomainId === undefined, '没有可用的域名');
-
-    const response = await api.delete(`/api/domains/${firstDomainId}`);
-    expect([200, 204]).toContain(response.status());
+    test.skip(!MUTATION, '写入测试需要 E2E_MUTATION=1');
+    expect(createdId).toBeDefined();
+    const response = await api.delete('/api/domains/' + createdId);
+    expect(response.ok()).toBe(true);
+    expect((await response.json()).code).toBe(0);
+    const removed = await api.get('/api/domains/' + createdId);
+    expect((await removed.json()).code).not.toBe(0);
+    createdId = undefined;
   });
 });

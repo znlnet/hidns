@@ -10,6 +10,9 @@ on:
       - labeled
       - unlabeled
 
+permissions:
+  contents: read
+
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
   cancel-in-progress: true
@@ -19,16 +22,14 @@ jobs:
     name: PR Info
     runs-on: ubuntu-latest
     outputs:
-      title: ${{ steps.pr-info.outputs.title }}
-      body: ${{ steps.pr-info.outputs.body }}
+      title_b64: ${{ steps.pr-info.outputs.title_b64 }}
+      body_b64: ${{ steps.pr-info.outputs.body_b64 }}
       author: ${{ steps.pr-info.outputs.author }}
       branch: ${{ steps.pr-info.outputs.branch }}
       is_draft: ${{ steps.pr-info.outputs.is_draft }}
     steps:
       - name: Get PR Info
         id: pr-info
-        # 不能把 PR 标题/正文直接插进 shell：标题是攻击者可控内容，
-        # 用 ${{ }} 内联会被当作命令执行（脚本注入）。改为经环境变量传递。
         env:
           PR_TITLE: ${{ github.event.pull_request.title }}
           PR_BODY: ${{ github.event.pull_request.body }}
@@ -36,19 +37,13 @@ jobs:
           PR_BRANCH: ${{ github.head_ref }}
           PR_IS_DRAFT: ${{ github.event.pull_request.draft }}
         run: |
-          {
-            echo "title<<PR_EOF"
-            printf '%s\n' "$PR_TITLE"
-            echo "PR_EOF"
-          } >> $GITHUB_OUTPUT
-          {
-            echo "body<<PR_EOF"
-            printf '%s\n' "$PR_BODY"
-            echo "PR_EOF"
-          } >> $GITHUB_OUTPUT
-          echo "author=$PR_AUTHOR" >> $GITHUB_OUTPUT
-          echo "branch=$PR_BRANCH" >> $GITHUB_OUTPUT
-          echo "is_draft=$PR_IS_DRAFT" >> $GITHUB_OUTPUT
+          # Encode untrusted multi-line values before using GITHUB_OUTPUT.
+          # This prevents shell injection and output-delimiter injection.
+          echo "title_b64=$(printf '%s' "$PR_TITLE" | base64 -w0)" >> "$GITHUB_OUTPUT"
+          echo "body_b64=$(printf '%s' "$PR_BODY" | base64 -w0)" >> "$GITHUB_OUTPUT"
+          echo "author=$PR_AUTHOR" >> "$GITHUB_OUTPUT"
+          echo "branch=$PR_BRANCH" >> "$GITHUB_OUTPUT"
+          echo "is_draft=$PR_IS_DRAFT" >> "$GITHUB_OUTPUT"
 
   pr-validation:
     name: PR Validation
@@ -56,35 +51,34 @@ jobs:
     needs: pr-info
     steps:
       - name: Check PR Title
+        env:
+          TITLE_B64: ${{ needs.pr-info.outputs.title_b64 }}
         run: |
-          TITLE="${{ needs.pr-info.outputs.title }}"
-          echo "PR Title: $TITLE"
+          TITLE=$(printf '%s' "$TITLE_B64" | base64 -d)
+          printf 'PR Title: %s\n' "$TITLE"
 
-          if [ ${#TITLE} -lt 10 ]; then
+          if [ "${#TITLE}" -lt 10 ]; then
             echo "❌ PR标题太短，请至少10个字符"
             exit 1
           fi
 
-          # [[:space:]] 而非 \s：内联正则里的反斜杠会被 shell 吃掉，见 commit-checks 的同款修复
           if [[ ! "$TITLE" =~ ^(feat|fix|docs|style|refactor|test|chore|ci|build|perf):[[:space:]].+ ]]; then
             echo "⚠️ PR标题建议使用 conventional commits 格式:"
             echo "   例如: feat: 添加新功能, fix: 修复bug"
           fi
-
           echo "✅ PR标题检查通过"
 
       - name: Check PR Description
+        env:
+          BODY_B64: ${{ needs.pr-info.outputs.body_b64 }}
         run: |
-          BODY="${{ needs.pr-info.outputs.body }}"
-
+          BODY=$(printf '%s' "$BODY_B64" | base64 -d)
           if [ -z "$BODY" ] || [ "$BODY" = "null" ]; then
             echo "⚠️ PR没有描述，建议添加描述说明变更内容"
+          elif [ "${#BODY}" -lt 30 ]; then
+            echo "⚠️ PR描述较短，建议添加更多详细信息"
           else
-            if [ ${#BODY} -lt 30 ]; then
-              echo "⚠️ PR描述较短，建议添加更多详细信息"
-            else
-              echo "✅ PR描述检查通过"
-            fi
+            echo "✅ PR描述检查通过"
           fi
 
   code-changes:
@@ -97,26 +91,27 @@ jobs:
           fetch-depth: 0
 
       - name: Check Change Size
+        env:
+          BASE_REF: ${{ github.base_ref }}
         run: |
-          git fetch origin ${{ github.base_ref }} --depth=1
-          CHANGED_FILES=$(git diff --name-only origin/${{ github.base_ref }} | wc -l)
-          CHANGED_LINES=$(git diff --stat origin/${{ github.base_ref }} | tail -1 | awk '{print $4}')
+          git fetch origin "$BASE_REF" --depth=1
+          CHANGED_FILES=$(git diff --name-only "origin/$BASE_REF" | wc -l)
+          CHANGED_LINES=$(git diff --stat "origin/$BASE_REF" | tail -1 | awk '{print $4}')
 
           echo "变更文件数: $CHANGED_FILES"
           echo "变更行数: $CHANGED_LINES"
-
           if [ "$CHANGED_FILES" -gt 50 ]; then
             echo "⚠️ 变更文件数较多($CHANGED_FILES)，建议拆分PR"
           fi
-
           if [ -n "$CHANGED_LINES" ] && [ "$CHANGED_LINES" -gt 1000 ]; then
             echo "⚠️ 变更行数较多($CHANGED_LINES)，建议拆分PR"
           fi
 
       - name: Check Sensitive Files
+        env:
+          BASE_REF: ${{ github.base_ref }}
         run: |
-          SENSITIVE_FILES=$(git diff --name-only origin/${{ github.base_ref }} | grep -E "(\.env|secrets|credentials|password)" || true)
-
+          SENSITIVE_FILES=$(git diff --name-only "origin/$BASE_REF" | grep -E "(\.env|secrets|credentials|password)" || true)
           if [ -n "$SENSITIVE_FILES" ]; then
             echo "⚠️ 检测到可能包含敏感信息的文件变更:"
             echo "$SENSITIVE_FILES"
@@ -129,22 +124,17 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
-
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: '24.22.1'
-
       - name: Setup pnpm
         uses: pnpm/action-setup@v4
         with:
           version: 10
-
       - name: Get pnpm store directory
         shell: bash
-        run: |
-          echo "STORE_PATH=$(pnpm store path --silent)" >> $GITHUB_ENV
-
+        run: echo "STORE_PATH=$(pnpm store path --silent)" >> "$GITHUB_ENV"
       - name: Setup pnpm cache
         uses: actions/cache@v4
         with:
@@ -152,12 +142,8 @@ jobs:
           key: ${{ runner.os }}-pnpm-store-${{ hashFiles('**/pnpm-lock.yaml') }}
           restore-keys: |
             ${{ runner.os }}-pnpm-store-
-
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
-
-      # 不得 || echo：加容错后该 job 永远绿，等于没有依赖安全门禁。
-      # 若某次因历史漏洞阻塞，应先修依赖，或显式改成 continue-on-error 并注明原因。
       - name: Check Dependencies Audit
         run: pnpm audit --audit-level=high
 
@@ -165,6 +151,8 @@ jobs:
     name: Auto Comment
     runs-on: ubuntu-latest
     if: github.event.action == 'opened'
+    permissions:
+      issues: write
     steps:
       - name: Welcome Comment
         uses: actions/github-script@v7
@@ -191,7 +179,7 @@ jobs:
 
             如有问题请联系维护者。`;
 
-            github.rest.issues.createComment({
+            await github.rest.issues.createComment({
               issue_number: context.issue.number,
               owner: context.repo.owner,
               repo: context.repo.repo,
@@ -204,16 +192,19 @@ jobs:
     needs: [pr-validation, code-changes]
     steps:
       - name: Check Draft Status
+        env:
+          IS_DRAFT: ${{ github.event.pull_request.draft }}
         run: |
-          if [ "${{ github.event.pull_request.draft }}" == "true" ]; then
+          if [ "$IS_DRAFT" = "true" ]; then
             echo "⏸️ PR处于草稿状态，还不能合并"
             exit 1
           fi
           echo "✅ PR不是草稿状态"
-
       - name: Check Conflicts
+        env:
+          IS_MERGEABLE: ${{ github.event.pull_request.mergeable }}
         run: |
-          if [ "${{ github.event.pull_request.mergeable }}" == "false" ]; then
+          if [ "$IS_MERGEABLE" = "false" ]; then
             echo "❌ PR有合并冲突，请解决后再试"
             exit 1
           fi
@@ -226,17 +217,27 @@ jobs:
     if: always()
     steps:
       - name: Generate Summary
+        env:
+          TITLE_B64: ${{ needs.pr-info.outputs.title_b64 }}
+          AUTHOR: ${{ needs.pr-info.outputs.author }}
+          BRANCH: ${{ needs.pr-info.outputs.branch }}
+          VALIDATION_RESULT: ${{ needs.pr-validation.result }}
+          CHANGES_RESULT: ${{ needs.code-changes.result }}
+          DEPENDENCY_RESULT: ${{ needs.dependency-check.result }}
         run: |
-          echo "## PR检查摘要" >> $GITHUB_STEP_SUMMARY
-          echo "" >> $GITHUB_STEP_SUMMARY
-          echo "**PR标题:** ${{ needs.pr-info.outputs.title }}" >> $GITHUB_STEP_SUMMARY
-          echo "" >> $GITHUB_STEP_SUMMARY
-          echo "**作者:** @${{ needs.pr-info.outputs.author }}" >> $GITHUB_STEP_SUMMARY
-          echo "" >> $GITHUB_STEP_SUMMARY
-          echo "**分支:** ${{ needs.pr-info.outputs.branch }}" >> $GITHUB_STEP_SUMMARY
-          echo "" >> $GITHUB_STEP_SUMMARY
-          echo "| 检查项 | 状态 |" >> $GITHUB_STEP_SUMMARY
-          echo "|--------|------|" >> $GITHUB_STEP_SUMMARY
-          echo "| PR验证 | ${{ needs.pr-validation.result }} |" >> $GITHUB_STEP_SUMMARY
-          echo "| 代码变更 | ${{ needs.code-changes.result }} |" >> $GITHUB_STEP_SUMMARY
-          echo "| 依赖检查 | ${{ needs.dependency-check.result }} |" >> $GITHUB_STEP_SUMMARY
+          TITLE=$(printf '%s' "$TITLE_B64" | base64 -d)
+          {
+            echo "## PR检查摘要"
+            echo
+            printf '**PR标题:** %s\n' "$TITLE"
+            echo
+            printf '**作者:** @%s\n' "$AUTHOR"
+            echo
+            printf '**分支:** %s\n' "$BRANCH"
+            echo
+            echo "| 检查项 | 状态 |"
+            echo "|--------|------|"
+            printf '| PR验证 | %s |\n' "$VALIDATION_RESULT"
+            printf '| 代码变更 | %s |\n' "$CHANGES_RESULT"
+            printf '| 依赖检查 | %s |\n' "$DEPENDENCY_RESULT"
+          } >> "$GITHUB_STEP_SUMMARY"

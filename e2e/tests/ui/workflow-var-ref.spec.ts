@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { openEditor, chooseAction } from './workflow-helpers';
 
 /**
  * plan → replace 链路的关键一环：前一步「保存结果到变量」后，
@@ -13,31 +14,16 @@ test.setTimeout(90_000);
 
 test('前一步存的变量会出现在后续步骤的引用下拉里', async ({ page }) => {
   const name = `e2e-var-${Date.now()}`;
-  await page.goto('/dash/workflows');
-  await page.getByText('新建工作流').click();
-
-  await page.locator('.t-form__item', { hasText: '名称' }).first().locator('input').first().fill(name);
-  await page.locator('.t-form__item', { hasText: '触发器' }).first().locator('.t-select').click();
-  await page.locator('.t-popup').getByText('解析记录变更').last().click();
-
-  // 第一步：列出域名，结果存进变量 domains
-  await page.locator('.workflow-action-row .t-select').first().click();
-  await page.locator('.t-popup').getByText('列出域名').last().click();
-  await page.locator('.workflow-param', { hasText: '保存结果到变量' }).locator('input').fill('domains');
-
-  // 第二步：发送通知
-  await page.getByText('添加动作').click();
-  const secondRow = page.locator('.workflow-action-row').nth(1);
-  await secondRow.locator('.t-select').first().click();
-  await page.locator('.t-popup').getByText('发送通知').last().click();
-
-  // 第二步的 message 参数：打开「使用事件字段」下拉，应能看到上一步的变量
-  const messageParam = secondRow.locator('.workflow-param', { hasText: '消息内容' });
-  await messageParam.locator('.t-select').first().click();
-  await expect(page.locator('.t-popup').getByText('变量 domains').last()).toBeVisible();
-  await page.locator('.t-popup').getByText('变量 domains').last().click();
-
-  await page.locator('.t-dialog').getByRole('button', { name: '保存', exact: true }).click();
+  const dialog = await openEditor(page, name);
+  await chooseAction(page, '列出域名');
+  await dialog.getByLabel('结果存入变量（可选）').fill('domains');
+  await dialog.getByRole('button', { name: '添加动作' }).click();
+  await chooseAction(page, '发送通知');
+  const reference = dialog.getByLabel('消息内容引用');
+  await expect(reference.locator('option', { hasText: '变量 domains' })).toHaveCount(1);
+  await reference.selectOption('vars.domains');
+  await expect(dialog.getByText('引用 vars.domains')).toBeVisible();
+  await dialog.getByRole('button', { name: '保存', exact: true }).click();
   await expect(page.locator('tr', { hasText: name })).toBeVisible();
 
   try {

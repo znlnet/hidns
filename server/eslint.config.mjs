@@ -13,7 +13,7 @@ import { defineConfig, globalIgnores } from 'eslint/config';
  * 这几条规则就是它的护栏。
  */
 export default defineConfig([
-  globalIgnores(['dist/**', 'node_modules/**', 'coverage/**', '**/*.test.node.ts']),
+  globalIgnores(['dist/**', 'dist-bundle/**', 'node_modules/**', 'coverage/**', '**/*.test.node.ts']),
   {
     files: ['src/**/*.ts'],
     extends: [js.configs.recommended],

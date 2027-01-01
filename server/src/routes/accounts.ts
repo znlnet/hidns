@@ -44,7 +44,15 @@ function canManageAccount(account: DnsAccount, userId: number, role: number): bo
   return role >= ROLE_ADMIN && account.created_by === userId;
 }
 
-
+async function canViewSecrets(req: Request): Promise<boolean> {
+  if (req.tokenPayload || !isAdmin(req.user?.role)) return false;
+  try {
+    const config = await SettingsOperations.get('security_config');
+    return !!config && JSON.parse(config)?.showDnsProviderSecrets === true;
+  } catch {
+    return false;
+  }
+}
 
 // account_* 事件的收件人（超管 / 创建者 / 团队成员）统一由 routes/audience.ts 提供，
 // 口径与本文件 canReadAccount() 一致，供 audience 判定复用。
@@ -154,19 +162,7 @@ router.get('/', authMiddleware, asyncHandler(async (req: Request, res: Response)
     accounts = accounts.filter((a) => !Boolean(a.enabled));
   }
 
-  // Check if showDnsProviderSecrets is enabled
-  let showSecrets = false;
-  try {
-    const securityConfigValue = await SettingsOperations.get('security_config');
-    if (securityConfigValue) {
-      const securityConfig = JSON.parse(securityConfigValue);
-      // 开关语义是「管理员可见明文」，不是「所有能读账号的人都能看到明文」：
-      // 否则管理员为了自己查看而打开开关，会把账号所属团队成员一起暴露。
-      showSecrets = !!securityConfig.showDnsProviderSecrets && isAdmin(req.user!.role);
-    }
-  } catch {
-    // Ignore errors, default to false
-  }
+  const showSecrets = await canViewSecrets(req);
 
   // Mask config secrets unless showDnsProviderSecrets is enabled
   const safe = accounts.map(a => {
@@ -178,7 +174,7 @@ router.get('/', authMiddleware, asyncHandler(async (req: Request, res: Response)
       .some((field) => field.key === 'passkey');
     const credentialState = resolveCredentialState(rawConfig, supportsPasskey);
     const masked: Record<string, string> = {};
-    if (showSecrets) {
+    if (showSecrets && canManageAccount(a, userId, normalizeRole(role))) {
       // Return actual values
       for (const k of Object.keys(cfg)) masked[k] = String(cfg[k]);
     } else {
@@ -364,26 +360,16 @@ router.get('/:id', authMiddleware, asyncHandler(async (req: Request, res: Respon
     return;
   }
 
-  // Check if showDnsProviderSecrets is enabled
-  let showSecrets = false;
-  try {
-    const securityConfigValue = await SettingsOperations.get('security_config');
-    if (securityConfigValue) {
-      const securityConfig = JSON.parse(securityConfigValue);
-      // 开关语义是「管理员可见明文」，不是「所有能读账号的人都能看到明文」：
-      // 否则管理员为了自己查看而打开开关，会把账号所属团队成员一起暴露。
-      showSecrets = !!securityConfig.showDnsProviderSecrets && isAdmin(req.user!.role);
-    }
-  } catch {
-    // Ignore errors, default to false
-  }
+  const showSecrets = await canViewSecrets(req);
 
-  // MySQL JSON type returns object directly, SQLite/PostgreSQL returns string
-  const cfg = typeof account.config === 'string' ? JSON.parse(account.config) as Record<string, string> : account.config as Record<string, string>;
+  // Never return provider-managed session fields (e.g. session cookies), even when
+  // an administrator explicitly enables viewing ordinary DNS credentials.
+  const rawConfig = parseConfigRecord(account.config);
+  const cfg = stripHiddenConfig(rawConfig, hiddenConfigKeys(account.type));
   const masked: Record<string, string> = {};
-  if (showSecrets) {
+  if (showSecrets && canManageAccount(account, req.user!.userId, userRole)) {
     // Return actual values only when showDnsProviderSecrets is enabled
-    for (const k of Object.keys(cfg)) masked[k] = cfg[k];
+    for (const k of Object.keys(cfg)) masked[k] = String(cfg[k]);
   } else {
     // Mask all values
     for (const k of Object.keys(cfg)) masked[k] = '***';

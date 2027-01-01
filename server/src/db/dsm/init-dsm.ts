@@ -476,9 +476,9 @@ export async function ensureEmailUniqueness(conn: {
     }
   } else {
     try {
-      await conn.execute("CREATE UNIQUE INDEX idx_users_email ON users(email) WHERE email <> ''");
-    } catch {
-      /* 已存在 */
+      await conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email ON users(email) WHERE email <> ''");
+    } catch (error) {
+      log.warn('Email uniqueness constraint setup failed', { error: error instanceof Error ? error.message : String(error) });
     }
   }
 }

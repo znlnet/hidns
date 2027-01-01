@@ -35,7 +35,8 @@ test.describe('Authentication API', () => {
     const response = await request.get(`${BASE_URL}/api/auth/me`);
     expect(response.status()).toBe(401);
     const body = await response.json();
-    expect(body.code).toBe(-1);
+    expect(body.code).toBe(401);
+    expect(body.data).toBeNull();
     expect(String(body.msg)).toContain('Unauthorized');
   });
 
@@ -45,7 +46,8 @@ test.describe('Authentication API', () => {
     });
     expect(response.status()).toBe(401);
     const body = await response.json();
-    expect(body.code).toBe(-1);
+    expect(body.code).toBe(401);
+    expect(body.data).toBeNull();
     expect(String(body.msg)).toMatch(/Invalid or expired token/i);
   });
 
