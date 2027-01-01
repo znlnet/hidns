@@ -1,4 +1,4 @@
-name: HiDNS first-run and login validation
+name: HiDNS login release to Docker Hub
 on:
   push:
     branches: ['verify/hidns-74b563e46d6b']
@@ -9,6 +9,8 @@ jobs:
     if: github.repository == 'znlnet/hidns'
     runs-on: ubuntu-latest
     timeout-minutes: 18
+    outputs:
+      digest: ${{ steps.publish.outputs.digest }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -16,14 +18,14 @@ jobs:
           sparse-checkout: e2e
       - uses: actions/checkout@v4
         with:
-          ref: 61b33304dc7f5e4b8b7f84e32ef5a7abe6943da5
+          ref: 2a5ea702206b045bbf09383f4122607dd014ea7f
           path: source
           persist-credentials: false
       - name: Verify source and build linux/amd64
         working-directory: source
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = "61b33304dc7f5e4b8b7f84e32ef5a7abe6943da5"
+          test "$(git rev-parse HEAD)" = "2a5ea702206b045bbf09383f4122607dd014ea7f"
           test "$(git rev-parse HEAD^{tree})" = "3f89c4106103a06ac691b4907fc69192ac0a0d0a"
           bash build.sh --test
           test "$(docker image inspect hidns:local --format '{{.Os}}/{{.Architecture}}')" = linux/amd64
@@ -32,7 +34,6 @@ jobs:
         working-directory: source
         run: |
           set -euo pipefail
-          if ! fc-list :lang=zh | grep -q .; then sudo apt-get install -y fonts-noto-cjk || true; fi
           npm install -g pnpm@10.34.3 --ignore-scripts
           pnpm --filter dnsmgr-e2e install --frozen-lockfile --ignore-scripts
           cp ../e2e/smoke-docker.cjs e2e/
@@ -47,13 +48,79 @@ jobs:
             docker exec hidns sh -ec 'test "$(id -u)" = 1000 && test -s /app/data/hidns.db && grep -Eq "^JWT_SECRET=[a-f0-9]{64}$" /app/data/.env'
             docker compose down
           done
-      - name: Review empty sign-in and setup forms
-        if: always()
+      - name: Publish the tested image and verify digest
+        id: publish
+        env:
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
         run: |
-          for form in first mobile login; do
-            if test -f "/tmp/$form.png"; then
-              echo "START-$form"
-              base64 -w 1800 "/tmp/$form.png"
-              echo "END-$form"
+          set -euo pipefail
+          : "${DOCKERHUB_TOKEN:?Missing DOCKERHUB_TOKEN}"
+          export DOCKER_CONFIG="$(mktemp -d)"
+          trap 'rm -rf -- "$DOCKER_CONFIG"' EXIT
+          token="$DOCKERHUB_TOKEN"
+          unset DOCKERHUB_TOKEN
+          printf '%s' "$token" | docker login docker.io --username znle --password-stdin
+          unset token
+          target="docker.io/znle/hidns:latest"
+          id=$(docker image inspect hidns:local --format '{{.Id}}')
+          test "$id" = "$(cat "$RUNNER_TEMP/tested-id")"
+          docker tag "$id" "$target"
+          docker push "$target" | tee "$RUNNER_TEMP/hidns-push.log"
+          digest=$(awk '{for (i=1; i<NF; i++) if ($i=="digest:") print $(i+1)}' "$RUNNER_TEMP/hidns-push.log" | tail -1)
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+  verify:
+    needs: image
+    if: github.repository == 'znlnet/hidns'
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: e2e
+      - uses: actions/checkout@v4
+        with:
+          ref: 2a5ea702206b045bbf09383f4122607dd014ea7f
+          path: source
+          persist-credentials: false
+      - name: Verify published manifest by anonymous pull with bounded retries
+        working-directory: source
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "2a5ea702206b045bbf09383f4122607dd014ea7f"
+          target=znle/hidns:latest
+          digest="${{ needs.image.outputs.digest }}"
+          [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
+          for delay in 0 4 8 16 32 60; do
+            sleep "$delay"
+            if docker pull "$target" && docker image inspect "$target" --format '{{range .RepoDigests}}{{println .}}{{end}}' | grep -F "@$digest"; then
+              echo "Verified $target at $digest"
+              break
             fi
           done
+          docker image inspect "$target" --format '{{range .RepoDigests}}{{println .}}{{end}}' | grep -F "@$digest"
+          test "$(docker image inspect "$target" --format '{{.Os}}/{{.Architecture}}')" = linux/amd64
+          docker image inspect "$target" --format '{{.Id}}' > "$RUNNER_TEMP/tested-id"
+      - name: Verify Docker run and Compose with the public image
+        working-directory: source
+        run: |
+          set -euo pipefail
+          npm install -g pnpm@10.34.3 --ignore-scripts
+          pnpm --filter dnsmgr-e2e install --frozen-lockfile --ignore-scripts
+          cp ../e2e/smoke-docker.cjs e2e/
+          export COMPOSE_FILE="$PWD/deploy/compose.yaml"
+          trap 'docker rm -f hidns || true; docker compose down -v' EXIT
+          docker run -d --name hidns --restart unless-stopped --init -p 127.0.0.1:3001:3001 -v hidns-data:/app/data znle/hidns:latest
+          for i in $(seq 1 90); do
+            if curl -fs http://127.0.0.1:3001/api/init/status >/dev/null; then break; fi
+            sleep 1
+          done
+          node e2e/smoke-docker.cjs fresh
+          docker stop hidns
+          docker rm hidns
+          docker compose up -d --pull never --no-build --wait --wait-timeout 120
+          test "$(docker inspect hidns --format '{{.Image}}')" = "$(cat "$RUNNER_TEMP/tested-id")"
+          node e2e/smoke-docker.cjs restored
+          curl -fsS http://127.0.0.1:3001/api/init/status | jq -e '.data | .initialized and .dbReachable and .hasUsers'
+          echo "Docker run, Compose, SQLite and restart verified"
