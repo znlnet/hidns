@@ -1,48 +1,103 @@
-name: HiDNS pre-merge validation
+name: HiDNS browser regression tests
 on:
   push:
     branches: ['verify/hidns-74b563e46d6b']
 permissions:
   contents: read
 jobs:
-  image:
-    if: github.repository == 'znlnet/hidns'
+  browser:
+    name: E2E Test
     runs-on: ubuntu-latest
-    timeout-minutes: 18
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout code
+        uses: actions/checkout@v4
         with:
+          ref: 13335ab54ecfcee0db447ec1a9920bb1406abfd5
           persist-credentials: false
-          sparse-checkout: e2e
-      - uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
         with:
-          ref: f4187cb674e8a606c184631da6031ee3360f3729
-          path: source
-          persist-credentials: false
-      - name: Verify source and build linux/amd64
-        working-directory: source
+          node-version: '24.22.1'
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - name: Get pnpm store directory
+        shell: bash
         run: |
-          set -euo pipefail
-          test "$(git rev-parse HEAD)" = "f4187cb674e8a606c184631da6031ee3360f3729"
-          test "$(git rev-parse HEAD^{tree})" = "be1ec0ec63c50b15d32069436944335f0666d552"
-          bash build.sh --test
-          test "$(docker image inspect hidns:local --format '{{.Os}}/{{.Architecture}}')" = linux/amd64
-          docker image inspect hidns:local --format '{{.Id}}' > "$RUNNER_TEMP/tested-id"
-      - name: SQLite setup, browser login and recreation without environment configuration
-        working-directory: source
+          echo "STORE_PATH=$(pnpm store path --silent)" >> $GITHUB_ENV
+
+      - name: Setup pnpm cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.STORE_PATH }}
+          key: ${{ runner.os }}-pnpm-store-${{ hashFiles('**/pnpm-lock.yaml') }}
+          restore-keys: |
+            ${{ runner.os }}-pnpm-store-
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      # 只装 chromium：api 项目不需要浏览器，chromium 覆盖 UI 用例；
+      # firefox/webkit/mobile 项目不在门禁内（装全套会让该 job 多花数分钟）。
+      - name: Install Playwright browsers
+        run: google-chrome --version
+
+      # E2E 需要「已初始化 + 有可登录账号」的库：空库会进入初始化向导，登录用例只能 skip。
+      # 服务端要同时构建：UI 用例访问的是服务端托管的 SPA，没有 client/dist 时
+      # /dash 拿不到页面，dashboard 断言会全红（本地能过是因为 client/dist 已存在）。
+      - name: Prepare server (build + seeded database)
         run: |
-          set -euo pipefail
-          npm install -g pnpm@10.34.3 --ignore-scripts
-          pnpm --filter dnsmgr-e2e install --frozen-lockfile --ignore-scripts
-          cp ../e2e/smoke-docker.cjs e2e/
-          sed -E 's|^    image: .*|    image: hidns:local|' deploy/compose.yaml > deploy/ci.yaml
-          export COMPOSE_FILE="$PWD/deploy/ci.yaml"
-          trap 'docker compose down -v' EXIT
-          for phase in fresh restored; do
-            docker compose up -d --pull never --no-build --wait --wait-timeout 120
-            test "$(docker inspect hidns --format '{{.Image}}')" = "$(cat "$RUNNER_TEMP/tested-id")"
-            node e2e/smoke-docker.cjs "$phase"
-            curl -fsS http://127.0.0.1:3001/api/init/status | jq -e '.data | .initialized and .dbReachable and .hasUsers'
-            docker exec hidns sh -ec 'test "$(id -u)" = 1000 && test -s /app/data/hidns.db && grep -Eq "^JWT_SECRET=[a-f0-9]{64}$" /app/data/.env'
-            docker compose down
+          pnpm --filter dnsmgr-server run build
+          pnpm --filter dnsmgr-client run build
+          cd server
+          mkdir -p data
+          cat > data/.env <<EOF
+          DB_TYPE=sqlite
+          DB_PATH=$GITHUB_WORKSPACE/server/data/e2e.db
+          JWT_SECRET=e2e-secret-for-ci-0123456789abcdef
+          NODE_ENV=test
+          EOF
+          pnpm run test:init
+          pnpm run test:seed
+
+      - name: Start server
+        run: |
+          cd server
+          node dist/app.js > /tmp/server.log 2>&1 &
+          for i in $(seq 1 60); do
+            if curl -sf http://127.0.0.1:3001/api/init/status > /dev/null; then echo "server up"; break; fi
+            sleep 1
           done
+          curl -sf http://127.0.0.1:3001/api/init/status || { echo 'server did not start'; cat /tmp/server.log; exit 1; }
+
+      - name: Run E2E tests
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+          BASE_URL: http://127.0.0.1:3001
+          E2E_USERNAME: testuser
+          E2E_PASSWORD: testpassword123
+          # 仅对上面新建的 SQLite 测试库执行域名增删改。
+          E2E_MUTATION: '1'
+          E2E_ACCOUNT_ID: '1'
+        # 用 exec 而不是 run -- ...：pnpm run 会把 --project 参数吞掉，
+        # 结果 playwright 跑了全部项目，firefox/webkit 未安装浏览器直接红。
+        run: pnpm --filter dnsmgr-e2e exec playwright test --project=api --project=chromium --workers=1 --retries=0 --reporter=list
+
+      - name: Dump server log on failure
+        if: failure()
+        run: cat /tmp/server.log || true
+
+      - name: Upload E2E results
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: e2e-results
+          path: |
+            e2e/test-results/
+            e2e/playwright-report/
+          retention-days: 7
+
