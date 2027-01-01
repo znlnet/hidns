@@ -50,7 +50,8 @@ it.each(['v0.0.1', 'v99.0.0-beta', 'invalid'])('忽略旧版本或非正式版�
 });
 it.each(['changed', 'short', 'too-long'])('清理校验不通过的下载 %s', async data => {
   request.mockResolvedValueOnce(new Response(data));
-  await expect(stageUpdate(update, dir)).rejects.toThrow();
+  const reason = data === 'too-long' ? 'Asset exceeds declared size' : 'Release size or SHA-256 mismatch';
+  await expect(stageUpdate(update, dir)).rejects.toThrow(reason);
   expect(readdirSync(dir)).toEqual([]);
 });
 it('拒绝重定向至其他站点', async () => {
