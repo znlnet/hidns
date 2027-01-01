@@ -73,7 +73,7 @@ export function WorkflowsPage() {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h2 className="text-heading font-semibold">自动化工作流</h2>
-          <p className="text-xs text-muted-foreground">事件触发 → 条件判断 → 动作执行；共 {rows.length} 条</p>
+          <p className="text-xs text-muted-foreground">共 {rows.length} 条</p>
         </div>
         <div className="flex items-center gap-2">
           <Button variant="outline" size="sm" onClick={() => void workflows.refetch()} disabled={workflows.isFetching}>
@@ -99,7 +99,7 @@ export function WorkflowsPage() {
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2"><Workflow className="h-4 w-4" /> 工作流列表</CardTitle>
-          <CardDescription>动作按 meta 可视化编辑（也可切到 DSL 手写）；出站请求需在系统「工作流白名单」中放行主机名。</CardDescription>
+          <CardDescription>出站请求需先在系统设置的工作流白名单中放行。</CardDescription>
         </CardHeader>
         <CardContent>
           {workflows.isError ? (

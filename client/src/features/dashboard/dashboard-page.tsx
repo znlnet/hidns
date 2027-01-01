@@ -5,7 +5,6 @@ import { Button, Card, CardContent, CardHeader, CardTitle, Skeleton } from '../.
 import { useDashboard } from './use-dashboard';
 import type { DashboardLog } from './api';
 import { daysUntil, formatDate, formatRelative } from '../../lib/format';
-import { COMMUNITY } from '../../lib/community';
 import { providerLabel } from '../accounts/provider-labels';
 import { auditActionLabel } from '../audit/labels';
 
@@ -104,10 +103,7 @@ export function DashboardPage() {
   return (
     <div className="space-y-phi-6">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h2 className="text-heading font-semibold">运行概览</h2>
-          <p className="text-xs text-muted-foreground">域名、账户与近期操作的实时快照</p>
-        </div>
+        <h2 className="text-heading font-semibold">运行概览</h2>
         <Button variant="outline" size="sm" onClick={() => void refetch()} disabled={isFetching}>
           <RefreshCw className={isFetching ? 'animate-spin' : undefined} /> 刷新
         </Button>
@@ -190,9 +186,11 @@ export function DashboardPage() {
       <Card>
         <CardHeader className="flex-row items-center justify-between">
           <CardTitle>最近操作</CardTitle>
-          <a href="/dash/audit" className="inline-flex items-center gap-1 text-xs text-primary hover:underline">
-            查看全部 <ArrowUpRight className="h-3 w-3" />
-          </a>
+          {data?.logs && (
+            <a href="/dash/audit" className="inline-flex items-center gap-1 text-xs text-primary hover:underline">
+              查看全部 <ArrowUpRight className="h-3 w-3" />
+            </a>
+          )}
         </CardHeader>
         <CardContent>
           {isLoading ? (
@@ -208,21 +206,6 @@ export function DashboardPage() {
           )}
         </CardContent>
       </Card>
-
-      {/* 社区入口：放在仪表盘末尾，不占首屏关键位置 */}
-      <div className="flex flex-wrap items-center gap-2 rounded-md border border-border bg-card px-4 py-3 text-sm text-muted-foreground">
-        <Users className="h-4 w-4" />
-        <span>有疑问或想反馈？加入 HiDNS 交流群（QQ 群 {COMMUNITY.qqGroupNumber}）</span>
-        <a
-          href={COMMUNITY.qqGroupUrl}
-          target="_blank"
-          rel="noopener noreferrer"
-          aria-label={`加群：加入 HiDNS 交流群（QQ 群 ${COMMUNITY.qqGroupNumber}）`}
-          className="ml-auto text-primary underline underline-offset-4 hover:no-underline"
-        >
-          加群
-        </a>
-      </div>
     </div>
   );
 }

@@ -22,6 +22,7 @@ export interface DbConfig {
 export interface SetupStatus {
   initialized?: boolean;
   dbInitialized?: boolean;
+  dbReachable?: boolean;
   hasUsers?: boolean;
 }
 
@@ -61,13 +62,7 @@ export function buildDbPayload(config: DbConfig, reset = false) {
 
 export const setupApi = {
   status: () => unwrap(http.get<SetupStatus>('/init/status')),
-  dbConfig: async (): Promise<Partial<DbConfig> | null> => {
-    try {
-      return await unwrap(http.get<Partial<DbConfig> | null>('/init/db-config'));
-    } catch {
-      return null;
-    }
-  },
+  dbConfig: () => unwrap(http.get<Partial<DbConfig>>('/init/db-config')),
   testDb: (config: DbConfig) => unwrap(http.post<TestDbResult>('/init/test-db', buildDbPayload(config))),
   initDb: (config: DbConfig, reset = false) => unwrap(http.post<InitDbResult>('/init/database', buildDbPayload(config, reset))),
   createAdmin: async (payload: { username: string; email: string; password: string }) =>

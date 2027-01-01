@@ -17,6 +17,13 @@ test.describe('Dashboard', () => {
     test.skip(page.url().includes('/login'), '会话未生效，已跳回登录页');
   });
 
+  test('首页复用登录会话并显示精简后的控制台', async ({ page }) => {
+    await page.goto('/');
+    await expect(page).toHaveURL(/\/dash$/);
+    await expect(page.getByRole('heading', { name: '运行概览' })).toBeVisible();
+    await expect(page.getByText(/交流群|实时快照|DNS 聚合管理平台/)).toHaveCount(0);
+  });
+
   test('should land on the dashboard', async ({ page }) => {
     expect(page.url()).toContain('/dash');
     await expect(page.locator('body')).toContainText(/Dashboard|仪表盘/i);

@@ -3,13 +3,12 @@ import { alertVariants } from '../../ui/alert';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
-import { Fingerprint, KeyRound, Loader2, LogIn, Mail, Network, Smartphone, MessageCircle } from 'lucide-react';
-import { LogoBadge } from '../../ui/logo';
+import { Eye, EyeOff, Fingerprint, LockKeyhole, Loader2, LogIn, Mail, Network, Smartphone, UserRound } from 'lucide-react';
+import { AuthFrame } from './auth-frame';
 import { startAuthentication } from '@simplewebauthn/browser';
 import { describeWebAuthnError } from '../../lib/webauthn-error';
-import { COMMUNITY } from '../../lib/community';
 import { unwrapWebAuthnOptions } from '../../lib/webauthn-options';
-import { Button, Card, CardContent, CardDescription, CardHeader, CardTitle, Input, Label } from '../../ui';
+import { Button, Input, Label } from '../../ui';
 import { copy } from '../../copy/zh-CN';
 import { ApiError } from '../../lib/http';
 import { encryptPassword, PasswordEncryptionUnavailableError } from '../../utils/rsaEncrypt';
@@ -49,6 +48,7 @@ export interface LoginPageProps {
 export function LoginPage({ onSuccess }: LoginPageProps) {
   // 直接读 window.location：登录页可能在 Router 之外被渲染（测试、嵌入式），
   // 用 useSearchParams 会强制要求 Router 上下文。
+  const [showPassword, setShowPassword] = useState(false);
   const handleSuccess = onSuccess ?? (() => window.location.assign(resolveReturnTo(window.location.search)));
   const [step, setStep] = useState<'credentials' | '2fa' | 'verify-email' | 'reset-request' | 'reset-confirm'>('credentials');
   const [pendingCredentials, setPendingCredentials] = useState<Credentials | null>(null);
@@ -428,280 +428,187 @@ export function LoginPage({ onSuccess }: LoginPageProps) {
     || resetRequestForm.formState.isSubmitting
     || resetConfirmForm.formState.isSubmitting;
 
+  const title = step === 'credentials' ? undefined : step === '2fa' ? copy.auth.twoFactorTitle
+    : step === 'verify-email' ? '验证邮箱' : copy.auth.resetTitle;
   return (
-    // 黄金分割两栏：左 61.8% 展示背景图与品牌语（不放正文），右 38.2% 放登录卡；
-    // 不用 fixed inset-0：小屏横屏 / 软键盘弹出时需要能滚动
-    <main className="grid min-h-dvh lg:grid-cols-[61.8%_38.2%]">
-      <section className="relative hidden overflow-hidden lg:block" aria-hidden>
-        {/* 展示区自带一层白纱：背景图是彩色插画，直接压文字会掉对比度 */}
-        <div className="absolute inset-0 bg-background/12 backdrop-saturate-90" />
-        <div className="absolute inset-0 bg-gradient-to-tr from-primary/20 via-transparent to-transparent" />
-        <div className="absolute bottom-phi-11 left-phi-11 right-phi-11 text-foreground">
-          <p className="text-hero font-semibold leading-tight">把散落在各家的 DNS，收拢到一个控制台</p>
-          <p className="mt-phi-5 max-w-[38ch] text-caption text-muted-foreground">
-            多提供商聚合 · 记录与线路 · DDNS 与故障转移 · 证书与监控
-          </p>
+    <AuthFrame title={title}>
+      {step !== 'credentials' && (
+        <p className="mb-5 text-sm text-muted-foreground">
+          {step === '2fa' ? copy.auth.twoFactorSubtitle : step === 'verify-email' ? '验证通过后将继续登录。' : copy.auth.resetSubtitle}
+        </p>
+      )}
+      {plaintext && (
+        <div role="status" className="mb-3 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-400">
+          {copy.auth.plaintextInUse}
         </div>
-      </section>
-      {/* 表单区实色：登录输入框必须永远清晰，不能透出背景图 */}
-      <section className="flex min-h-dvh items-center justify-center bg-background p-6">
-      <div className="w-full max-w-auth animate-slide-up">
-        <div className="mb-6 flex flex-col items-center gap-2 text-center">
-          <LogoBadge size={44} className="shadow-sm" />
-          <div>
-            <p className="text-heading font-semibold">{copy.app.name}</p>
-            <p className="text-xs text-muted-foreground">{copy.app.tagline}</p>
+      )}
+
+      {notice && (
+        <div role="status" className={alertVariants('success', 'mb-4')}>
+          {notice}
+        </div>
+      )}
+
+      {error && (
+        <div role="alert" className={alertVariants('error', 'mb-4')}>
+          {error}
+        </div>
+      )}
+
+      {/* HTTP 非安全上下文：浏览器不提供 Web Crypto。是否接受明文，交给用户明确确认 */}
+      {needsPlaintext && (
+        <div className="mb-4 space-y-2 rounded-lg border border-border bg-muted/40 p-3">
+          <p className="text-xs text-muted-foreground">{copy.auth.plaintextFallbackHint}</p>
+          <Button type="button" variant="outline" size="sm" className="w-full" onClick={continueWithPlaintext} disabled={submitting}>
+            {copy.auth.plaintextFallback}
+          </Button>
+        </div>
+      )}
+
+      {step === 'credentials' ? (
+        <form className="space-y-5" onSubmit={submitCredentials} noValidate>
+          <div className="space-y-2">
+            <Label htmlFor="username">{copy.auth.username}</Label>
+            <div className="relative">
+              <UserRound aria-hidden className="pointer-events-none absolute left-3.5 top-1/2 size-[18px] -translate-y-1/2 text-muted-foreground" />
+              <Input
+                id="username"
+                className="h-11 rounded-[10px] pl-11 text-base sm:text-sm"
+                autoComplete="username"
+                placeholder={copy.auth.usernamePlaceholder}
+                aria-invalid={credentialsForm.formState.errors.username ? true : undefined}
+                {...credentialsForm.register('username')}
+              />
+            </div>
+            {credentialsForm.formState.errors.username && (
+              <p className="text-xs text-destructive">{credentialsForm.formState.errors.username.message}</p>
+            )}
           </div>
-        </div>
 
-        <Card>
-          <CardHeader>
-            <CardTitle>
-              {step === 'credentials' ? copy.auth.loginTitle
-                : step === '2fa' ? copy.auth.twoFactorTitle
-                  : step === 'verify-email' ? '验证邮箱'
-                    : copy.auth.resetTitle}
-            </CardTitle>
-            <CardDescription>
-              {step === 'credentials' ? copy.auth.loginSubtitle
-                : step === '2fa' ? copy.auth.twoFactorSubtitle
-                  : step === 'verify-email' ? '这一步是为了让邮箱可信；验证通过后会自动继续登录'
-                    : copy.auth.resetSubtitle}
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            {plaintext && (
-              <div role="status" className="mb-3 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-400">
-                {copy.auth.plaintextInUse}
-              </div>
+          <div className="space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <Label htmlFor="password">{copy.auth.password}</Label>
+              <button
+                type="button"
+                className="text-xs font-medium text-primary underline-offset-4 hover:underline"
+                onClick={() => { setShowPassword(false); setStep('reset-request'); setError(null); setNotice(null); resetRequestForm.reset(); }}
+              >
+                {copy.auth.forgotPassword}
+              </button>
+            </div>
+            <div className="relative">
+              <LockKeyhole aria-hidden className="pointer-events-none absolute left-3.5 top-1/2 size-[18px] -translate-y-1/2 text-muted-foreground" />
+              <Input
+                id="password"
+                className="h-11 rounded-[10px] px-11 text-base sm:text-sm"
+                type={showPassword ? 'text' : 'password'}
+                autoComplete="current-password"
+                placeholder={copy.auth.passwordPlaceholder}
+                aria-invalid={credentialsForm.formState.errors.password ? true : undefined}
+                {...credentialsForm.register('password')}
+              />
+              <button
+                type="button"
+                aria-label={showPassword ? '隐藏密码' : '显示密码'}
+                className="absolute inset-y-0 right-0 flex w-11 items-center justify-center rounded-lg text-muted-foreground hover:text-foreground"
+                onClick={() => setShowPassword(!showPassword)}
+              >
+                {showPassword ? <EyeOff className="size-[18px]" /> : <Eye className="size-[18px]" />}
+              </button>
+            </div>
+            {credentialsForm.formState.errors.password && (
+              <p className="text-xs text-destructive">{credentialsForm.formState.errors.password.message}</p>
             )}
+          </div>
 
-            {notice && (
-              <div role="status" className={alertVariants('success', 'mb-4')}>
-                {notice}
-              </div>
+          <Button type="submit" className="h-11 w-full rounded-[10px] text-[15px] font-semibold" disabled={submitting || passkeyPending}>
+            {submitting && <Loader2 className="animate-spin" aria-hidden />}
+            {submitting ? copy.auth.submitting : copy.auth.submit}
+          </Button>
+
+          <div className="flex items-center gap-2 pt-1 text-xs text-muted-foreground">
+            <span className="h-px flex-1 bg-border" />
+            或
+            <span className="h-px flex-1 bg-border" />
+          </div>
+
+          <Button
+            type="button"
+            variant="outline"
+            className="h-11 w-full rounded-[10px]"
+            onClick={() => void handlePasskeyLogin()}
+            disabled={passkeyPending || submitting}
+          >
+            {passkeyPending ? <Loader2 className="animate-spin" aria-hidden /> : <Fingerprint strokeWidth={1.75} aria-hidden />}
+            {copy.auth.passkeyLogin}
+          </Button>
+
+          {/* 外部 IdP：Logto 用 LogIn、其它 OIDC 用 Network；各入口统一 outline + 前景色图标，
+              不做品牌色块，否则登录页会变成「应用商店」 */}
+          {(oauth?.providers?.length
+            ? oauth.providers
+            : oauth?.enabled ? [{ providerName: oauth.providerName }] : []
+          ).map((provider) => (
+            <Button
+              key={provider.key ?? provider.providerName ?? 'oidc'}
+              type="button"
+              variant="outline"
+              className="h-11 w-full rounded-[10px]"
+              onClick={() => void handleOauthLogin(provider.key)}
+            >
+              {/logto/i.test(provider.providerName ?? '') ? <LogIn strokeWidth={1.75} aria-hidden /> : <Network strokeWidth={1.75} aria-hidden />}
+              <span className="truncate">
+                {copy.auth.oauthLogin}
+                {provider.providerName ? ` · ${provider.providerName}` : ''}
+              </span>
+            </Button>
+          ))}
+
+        </form>
+      ) : step === '2fa' ? (
+        <form className="space-y-phi-6" onSubmit={submitTwoFactor} noValidate>
+          <div className="space-y-2">
+            <Label htmlFor="code">
+              {useEmailCode ? '邮箱验证码' : useBackupCode ? copy.auth.backupCode : copy.auth.totpCode}
+            </Label>
+            <Input
+              id="code"
+              inputMode={useBackupCode ? 'text' : 'numeric'}
+              autoComplete="one-time-code"
+              autoFocus
+              placeholder={useBackupCode ? '' : copy.auth.totpPlaceholder}
+              aria-invalid={twoFactorForm.formState.errors.code ? true : undefined}
+              {...twoFactorForm.register('code')}
+            />
+            {twoFactorForm.formState.errors.code && (
+              <p className="text-xs text-destructive">{twoFactorForm.formState.errors.code.message}</p>
             )}
-
-            {error && (
-              <div role="alert" className={alertVariants('error', 'mb-4')}>
-                {error}
-              </div>
-            )}
-
-            {/* HTTP 非安全上下文：浏览器不提供 Web Crypto。是否接受明文，交给用户明确确认 */}
-            {needsPlaintext && (
-              <div className="mb-4 space-y-2 rounded-lg border border-border bg-muted/40 p-3">
-                <p className="text-xs text-muted-foreground">{copy.auth.plaintextFallbackHint}</p>
-                <Button type="button" variant="outline" size="sm" className="w-full" onClick={continueWithPlaintext} disabled={submitting}>
-                  {copy.auth.plaintextFallback}
-                </Button>
-              </div>
-            )}
-
-            {step === 'credentials' ? (
-              <form className="space-y-phi-6" onSubmit={submitCredentials} noValidate>
-                <div className="space-y-2">
-                  <Label htmlFor="username">{copy.auth.username}</Label>
-                  <Input
-                    id="username"
-                    autoComplete="username"
-                    placeholder={copy.auth.usernamePlaceholder}
-                    aria-invalid={credentialsForm.formState.errors.username ? true : undefined}
-                    {...credentialsForm.register('username')}
-                  />
-                  {credentialsForm.formState.errors.username && (
-                    <p className="text-xs text-destructive">{credentialsForm.formState.errors.username.message}</p>
-                  )}
-                </div>
-
-                <div className="space-y-2">
-                  <Label htmlFor="password">{copy.auth.password}</Label>
-                  <Input
-                    id="password"
-                    type="password"
-                    autoComplete="current-password"
-                    placeholder={copy.auth.passwordPlaceholder}
-                    aria-invalid={credentialsForm.formState.errors.password ? true : undefined}
-                    {...credentialsForm.register('password')}
-                  />
-                  {credentialsForm.formState.errors.password && (
-                    <p className="text-xs text-destructive">{credentialsForm.formState.errors.password.message}</p>
-                  )}
-                </div>
-
-                <Button type="submit" className="w-full" disabled={submitting || passkeyPending}>
-                  {submitting ? <Loader2 className="animate-spin" aria-hidden /> : <KeyRound aria-hidden />}
-                  {submitting ? copy.auth.submitting : copy.auth.submit}
-                </Button>
-
-                <div className="flex items-center gap-2 pt-1 text-xs text-muted-foreground">
-                  <span className="h-px flex-1 bg-border" />
-                  或
-                  <span className="h-px flex-1 bg-border" />
-                </div>
-
-                <Button
-                  type="button"
-                  variant="outline"
-                  className="w-full justify-start gap-phi-3"
-                  onClick={() => void handlePasskeyLogin()}
-                  disabled={passkeyPending || submitting}
-                >
-                  {passkeyPending ? <Loader2 className="animate-spin" aria-hidden /> : <Fingerprint strokeWidth={1.75} aria-hidden />}
-                  {copy.auth.passkeyLogin}
-                </Button>
-
-                {/* 外部 IdP：Logto 用 LogIn、其它 OIDC 用 Network；各入口统一 outline + 前景色图标，
-                    不做品牌色块，否则登录页会变成「应用商店」 */}
-                {(oauth?.providers?.length
-                  ? oauth.providers
-                  : oauth?.enabled ? [{ providerName: oauth.providerName }] : []
-                ).map((provider) => (
-                  <Button
-                    key={provider.key ?? provider.providerName ?? 'oidc'}
-                    type="button"
-                    variant="outline"
-                    className="w-full justify-start gap-phi-3"
-                    onClick={() => void handleOauthLogin(provider.key)}
-                  >
-                    {/logto/i.test(provider.providerName ?? '') ? <LogIn strokeWidth={1.75} aria-hidden /> : <Network strokeWidth={1.75} aria-hidden />}
-                    <span className="truncate">
-                      {copy.auth.oauthLogin}
-                      {provider.providerName ? ` · ${provider.providerName}` : ''}
-                    </span>
-                  </Button>
-                ))}
-
+            {hasEmailFactor && (
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                 <button
                   type="button"
-                  className="w-full text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
-                  onClick={() => { setStep('reset-request'); setError(null); setNotice(null); resetRequestForm.reset(); }}
+                  className="text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+                  onClick={() => { setUseEmailCode((prev) => !prev); setCodeSent(false); }}
                 >
-                  {copy.auth.forgotPassword}
+                  {useEmailCode ? '改用身份验证器' : '改用邮箱验证码'}
                 </button>
-              </form>
-            ) : step === '2fa' ? (
-              <form className="space-y-phi-6" onSubmit={submitTwoFactor} noValidate>
-                <div className="space-y-2">
-                  <Label htmlFor="code">
-                    {useEmailCode ? '邮箱验证码' : useBackupCode ? copy.auth.backupCode : copy.auth.totpCode}
-                  </Label>
-                  <Input
-                    id="code"
-                    inputMode={useBackupCode ? 'text' : 'numeric'}
-                    autoComplete="one-time-code"
-                    autoFocus
-                    placeholder={useBackupCode ? '' : copy.auth.totpPlaceholder}
-                    aria-invalid={twoFactorForm.formState.errors.code ? true : undefined}
-                    {...twoFactorForm.register('code')}
-                  />
-                  {twoFactorForm.formState.errors.code && (
-                    <p className="text-xs text-destructive">{twoFactorForm.formState.errors.code.message}</p>
-                  )}
-                  {hasEmailFactor && (
-                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                      <button
-                        type="button"
-                        className="text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
-                        onClick={() => { setUseEmailCode((prev) => !prev); setCodeSent(false); }}
-                      >
-                        {useEmailCode ? '改用身份验证器' : '改用邮箱验证码'}
-                      </button>
-                      {useEmailCode && (
-                        <button
-                          type="button"
-                          className="text-primary underline-offset-4 hover:underline disabled:opacity-60"
-                          disabled={sendingCode}
-                          onClick={async () => {
-                            // OAuth 模式没有密码：用回调带回的 username 发 login 用途的验证码
-                            const target = oauth2faToken ? oauth2faUsername : pendingCredentials?.username;
-                            if (!target) {
-                              setError('登录信息不完整，请重新登录');
-                              setStep('credentials');
-                              return;
-                            }
-                            setSendingCode(true);
-                            try {
-                              await authApi.loginEmailCode(target);
-                              setCodeSent(true);
-                            } catch (err) {
-                              setError(describeError(err));
-                            } finally {
-                              setSendingCode(false);
-                            }
-                          }}
-                        >
-                          {sendingCode ? '发送中…' : codeSent ? '重新发送' : '发送验证码'}
-                        </button>
-                      )}
-                    </div>
-                  )}
-                </div>
-
-                <Button type="submit" className="w-full" disabled={submitting}>
-                  {submitting ? <Loader2 className="animate-spin" aria-hidden /> : <Smartphone strokeWidth={1.75} aria-hidden />}
-                  {submitting ? copy.auth.verifying : copy.auth.verify}
-                </Button>
-
-                {hasWebauthnFactor && (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    className="w-full"
-                    disabled={passkeyPending || submitting}
-                    onClick={() => void submitPasskeyTwoFactor()}
-                  >
-                    {passkeyPending ? <Loader2 className="animate-spin" aria-hidden /> : <Fingerprint strokeWidth={1.75} aria-hidden />}
-                    使用通行密钥
-                  </Button>
-                )}
-
-                <div className="flex items-center justify-between text-xs">
+                {useEmailCode && (
                   <button
                     type="button"
-                    className="text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
-                    onClick={() => { setUseBackupCode((v) => !v); setError(null); twoFactorForm.reset(); }}
-                  >
-                    {useBackupCode ? copy.auth.useTotp : copy.auth.useBackupCode}
-                  </button>
-                  <button
-                    type="button"
-                    className="text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
-                    onClick={() => { setStep('credentials'); setError(null); setPendingCredentials(null); setOauth2faToken(''); setOauth2faUsername(''); }}
-                  >
-                    {copy.common.back}
-                  </button>
-                </div>
-              </form>
-            ) : step === 'verify-email' ? (
-              <form className="space-y-phi-6" onSubmit={submitVerifyEmail} noValidate>
-                <div className="space-y-2">
-                  <p className="text-sm text-muted-foreground">
-                    需要先验证邮箱 <span className="font-medium text-foreground">{pendingEmail || '（未填写）'}</span>，
-                    验证码将发送到这个地址。验证码与本次登录凭证 10 分钟内有效。
-                  </p>
-                  <Label htmlFor="verify-code">邮箱验证码</Label>
-                  <Input
-                    id="verify-code"
-                    inputMode="numeric"
-                    autoComplete="one-time-code"
-                    autoFocus
-                    aria-invalid={twoFactorForm.formState.errors.code ? true : undefined}
-                    {...twoFactorForm.register('code')}
-                  />
-                  {twoFactorForm.formState.errors.code && (
-                    <p className="text-xs text-destructive">{twoFactorForm.formState.errors.code.message}</p>
-                  )}
-                  <button
-                    type="button"
-                    className="text-xs text-primary underline-offset-4 hover:underline disabled:opacity-60"
-                    disabled={sendingCode || !pendingCredentials || !pendingToken}
+                    className="text-primary underline-offset-4 hover:underline disabled:opacity-60"
+                    disabled={sendingCode}
                     onClick={async () => {
-                      if (!pendingCredentials) return;
+                      // OAuth 模式没有密码：用回调带回的 username 发 login 用途的验证码
+                      const target = oauth2faToken ? oauth2faUsername : pendingCredentials?.username;
+                      if (!target) {
+                        setError('登录信息不完整，请重新登录');
+                        setStep('credentials');
+                        return;
+                      }
                       setSendingCode(true);
                       try {
-                        await authApi.requestEmailVerificationCode(pendingToken);
-                        setVerifyCodeSent(true);
+                        await authApi.loginEmailCode(target);
+                        setCodeSent(true);
                       } catch (err) {
                         setError(describeError(err));
                       } finally {
@@ -709,112 +616,177 @@ export function LoginPage({ onSuccess }: LoginPageProps) {
                       }
                     }}
                   >
-                    {sendingCode ? '发送中…' : verifyCodeSent ? '重新发送验证码' : '发送验证码'}
+                    {sendingCode ? '发送中…' : codeSent ? '重新发送' : '发送验证码'}
                   </button>
-                </div>
-
-                <Button type="submit" className="w-full" disabled={verifyPending}>
-                  {verifyPending ? <Loader2 className="animate-spin" aria-hidden /> : <Mail strokeWidth={1.75} aria-hidden />}
-                  {verifyPending ? '验证中…' : '验证并继续'}
-                </Button>
-
-                <button
-                  type="button"
-                  className="w-full text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
-                  onClick={() => { setStep('credentials'); setError(null); setPendingCredentials(null); setPendingToken(''); setPendingEmail(''); }}
-                >
-                  {copy.common.back}
-                </button>
-              </form>
-            ) : step === 'reset-request' ? (
-              <form className="space-y-phi-6" onSubmit={submitResetRequest} noValidate>
-                <div className="space-y-2">
-                  <Label htmlFor="reset-email">{copy.auth.email}</Label>
-                  <Input
-                    id="reset-email"
-                    type="email"
-                    autoComplete="email"
-                    placeholder={copy.auth.emailPlaceholder}
-                    aria-invalid={resetRequestForm.formState.errors.email ? true : undefined}
-                    {...resetRequestForm.register('email')}
-                  />
-                  {resetRequestForm.formState.errors.email && (
-                    <p className="text-xs text-destructive">{resetRequestForm.formState.errors.email.message}</p>
-                  )}
-                </div>
-
-                <Button type="submit" className="w-full" disabled={submitting}>
-                  {submitting ? <Loader2 className="animate-spin" aria-hidden /> : <Mail strokeWidth={1.75} aria-hidden />}
-                  {submitting ? copy.auth.sendingCode : copy.auth.sendCode}
-                </Button>
-
-                <button
-                  type="button"
-                  className="w-full text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
-                  onClick={() => { setStep('credentials'); setError(null); setNotice(null); }}
-                >
-                  {copy.auth.backToLogin}
-                </button>
-              </form>
-            ) : (
-              <form className="space-y-phi-6" onSubmit={submitResetConfirm} noValidate>
-                <div className="space-y-2">
-                  <Label htmlFor="reset-code">{copy.auth.code}</Label>
-                  <Input
-                    id="reset-code"
-                    inputMode="numeric"
-                    autoComplete="one-time-code"
-                    placeholder={copy.auth.codePlaceholder}
-                    aria-invalid={resetConfirmForm.formState.errors.code ? true : undefined}
-                    {...resetConfirmForm.register('code')}
-                  />
-                  {resetConfirmForm.formState.errors.code && (
-                    <p className="text-xs text-destructive">{resetConfirmForm.formState.errors.code.message}</p>
-                  )}
-                </div>
-
-                <div className="space-y-2">
-                  <Label htmlFor="reset-password">{copy.auth.newPassword}</Label>
-                  <Input
-                    id="reset-password"
-                    type="password"
-                    autoComplete="new-password"
-                    placeholder={copy.auth.newPasswordPlaceholder}
-                    aria-invalid={resetConfirmForm.formState.errors.newPassword ? true : undefined}
-                    {...resetConfirmForm.register('newPassword')}
-                  />
-                  {resetConfirmForm.formState.errors.newPassword && (
-                    <p className="text-xs text-destructive">{resetConfirmForm.formState.errors.newPassword.message}</p>
-                  )}
-                </div>
-
-                <Button type="submit" className="w-full" disabled={submitting}>
-                  {submitting && <Loader2 className="animate-spin" aria-hidden />}
-                  {submitting ? copy.auth.resetting : copy.auth.resetSubmit}
-                </Button>
-
-                <button
-                  type="button"
-                  className="w-full text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
-                  onClick={() => { setStep('reset-request'); setError(null); setNotice(null); }}
-                >
-                  {copy.common.back}
-                </button>
-              </form>
+                )}
+              </div>
             )}
-          </CardContent>
-        </Card>
-                <a
-          href={COMMUNITY.qqGroupUrl}
-          target="_blank"
-          rel="noopener noreferrer"
-          aria-label={`加入 HiDNS 交流群（QQ 群 ${COMMUNITY.qqGroupNumber}）`}
-          className="mt-phi-4 inline-flex items-center gap-1 text-xs text-muted-foreground underline underline-offset-4 hover:text-foreground"
-        >
-          <MessageCircle className="h-3.5 w-3.5" /> 加入 HiDNS 交流群（QQ 群 {COMMUNITY.qqGroupNumber}）
-        </a>
-      </div>
-      </section>
-    </main>
+          </div>
+
+          <Button type="submit" className="w-full" disabled={submitting}>
+            {submitting ? <Loader2 className="animate-spin" aria-hidden /> : <Smartphone strokeWidth={1.75} aria-hidden />}
+            {submitting ? copy.auth.verifying : copy.auth.verify}
+          </Button>
+
+          {hasWebauthnFactor && (
+            <Button
+              type="button"
+              variant="outline"
+              className="w-full"
+              disabled={passkeyPending || submitting}
+              onClick={() => void submitPasskeyTwoFactor()}
+            >
+              {passkeyPending ? <Loader2 className="animate-spin" aria-hidden /> : <Fingerprint strokeWidth={1.75} aria-hidden />}
+              使用通行密钥
+            </Button>
+          )}
+
+          <div className="flex items-center justify-between text-xs">
+            <button
+              type="button"
+              className="text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+              onClick={() => { setUseBackupCode((v) => !v); setError(null); twoFactorForm.reset(); }}
+            >
+              {useBackupCode ? copy.auth.useTotp : copy.auth.useBackupCode}
+            </button>
+            <button
+              type="button"
+              className="text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+              onClick={() => { setStep('credentials'); setError(null); setPendingCredentials(null); setOauth2faToken(''); setOauth2faUsername(''); }}
+            >
+              {copy.common.back}
+            </button>
+          </div>
+        </form>
+      ) : step === 'verify-email' ? (
+        <form className="space-y-phi-6" onSubmit={submitVerifyEmail} noValidate>
+          <div className="space-y-2">
+            <p className="text-sm text-muted-foreground">
+              需要先验证邮箱 <span className="font-medium text-foreground">{pendingEmail || '（未填写）'}</span>，
+              验证码将发送到这个地址。验证码与本次登录凭证 10 分钟内有效。
+            </p>
+            <Label htmlFor="verify-code">邮箱验证码</Label>
+            <Input
+              id="verify-code"
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              autoFocus
+              aria-invalid={twoFactorForm.formState.errors.code ? true : undefined}
+              {...twoFactorForm.register('code')}
+            />
+            {twoFactorForm.formState.errors.code && (
+              <p className="text-xs text-destructive">{twoFactorForm.formState.errors.code.message}</p>
+            )}
+            <button
+              type="button"
+              className="text-xs text-primary underline-offset-4 hover:underline disabled:opacity-60"
+              disabled={sendingCode || !pendingCredentials || !pendingToken}
+              onClick={async () => {
+                if (!pendingCredentials) return;
+                setSendingCode(true);
+                try {
+                  await authApi.requestEmailVerificationCode(pendingToken);
+                  setVerifyCodeSent(true);
+                } catch (err) {
+                  setError(describeError(err));
+                } finally {
+                  setSendingCode(false);
+                }
+              }}
+            >
+              {sendingCode ? '发送中…' : verifyCodeSent ? '重新发送验证码' : '发送验证码'}
+            </button>
+          </div>
+
+          <Button type="submit" className="w-full" disabled={verifyPending}>
+            {verifyPending ? <Loader2 className="animate-spin" aria-hidden /> : <Mail strokeWidth={1.75} aria-hidden />}
+            {verifyPending ? '验证中…' : '验证并继续'}
+          </Button>
+
+          <button
+            type="button"
+            className="w-full text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+            onClick={() => { setStep('credentials'); setError(null); setPendingCredentials(null); setPendingToken(''); setPendingEmail(''); }}
+          >
+            {copy.common.back}
+          </button>
+        </form>
+      ) : step === 'reset-request' ? (
+        <form className="space-y-phi-6" onSubmit={submitResetRequest} noValidate>
+          <div className="space-y-2">
+            <Label htmlFor="reset-email">{copy.auth.email}</Label>
+            <Input
+              id="reset-email"
+              type="email"
+              autoComplete="email"
+              placeholder={copy.auth.emailPlaceholder}
+              aria-invalid={resetRequestForm.formState.errors.email ? true : undefined}
+              {...resetRequestForm.register('email')}
+            />
+            {resetRequestForm.formState.errors.email && (
+              <p className="text-xs text-destructive">{resetRequestForm.formState.errors.email.message}</p>
+            )}
+          </div>
+
+          <Button type="submit" className="w-full" disabled={submitting}>
+            {submitting ? <Loader2 className="animate-spin" aria-hidden /> : <Mail strokeWidth={1.75} aria-hidden />}
+            {submitting ? copy.auth.sendingCode : copy.auth.sendCode}
+          </Button>
+
+          <button
+            type="button"
+            className="w-full text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+            onClick={() => { setStep('credentials'); setError(null); setNotice(null); }}
+          >
+            {copy.auth.backToLogin}
+          </button>
+        </form>
+      ) : (
+        <form className="space-y-phi-6" onSubmit={submitResetConfirm} noValidate>
+          <div className="space-y-2">
+            <Label htmlFor="reset-code">{copy.auth.code}</Label>
+            <Input
+              id="reset-code"
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              placeholder={copy.auth.codePlaceholder}
+              aria-invalid={resetConfirmForm.formState.errors.code ? true : undefined}
+              {...resetConfirmForm.register('code')}
+            />
+            {resetConfirmForm.formState.errors.code && (
+              <p className="text-xs text-destructive">{resetConfirmForm.formState.errors.code.message}</p>
+            )}
+          </div>
+
+          <div className="space-y-2">
+            <Label htmlFor="reset-password">{copy.auth.newPassword}</Label>
+            <Input
+              id="reset-password"
+              type="password"
+              autoComplete="new-password"
+              placeholder={copy.auth.newPasswordPlaceholder}
+              aria-invalid={resetConfirmForm.formState.errors.newPassword ? true : undefined}
+              {...resetConfirmForm.register('newPassword')}
+            />
+            {resetConfirmForm.formState.errors.newPassword && (
+              <p className="text-xs text-destructive">{resetConfirmForm.formState.errors.newPassword.message}</p>
+            )}
+          </div>
+
+          <Button type="submit" className="w-full" disabled={submitting}>
+            {submitting && <Loader2 className="animate-spin" aria-hidden />}
+            {submitting ? copy.auth.resetting : copy.auth.resetSubmit}
+          </Button>
+
+          <button
+            type="button"
+            className="w-full text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+            onClick={() => { setStep('reset-request'); setError(null); setNotice(null); }}
+          >
+            {copy.common.back}
+          </button>
+        </form>
+      )}
+    </AuthFrame>
   );
 }
