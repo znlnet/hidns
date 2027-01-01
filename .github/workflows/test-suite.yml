@@ -82,12 +82,17 @@ jobs:
           mkdir -p data
           sudo chown 1000:1000 data
           docker compose config --quiet
-          docker compose up --build --wait --wait-timeout 120
+          docker compose build hidns
+          export HIDNS_IMAGE=hidns:local
+          export COMPOSE_FILE=docker-compose.hub.yml
+          docker compose up --no-build --pull never --wait --wait-timeout 120
           docker compose exec -T hidns sh -ec 'test "$(id -u)" = 1000 && test ! -w /app && test -w /app/data'
           curl -fsS http://127.0.0.1:3001/api/init/status | jq -e '.code == 0'
+          curl -fsS http://127.0.0.1:3001/api/init/db-config | jq -e '.data.type == "sqlite" and .data.sqlite.path == "/app/data/hidns.db"'
           curl -fsS -H 'Content-Type: application/json' -d '{"type":"sqlite"}' http://127.0.0.1:3001/api/init/database | jq -e '.data.success'
           docker compose exec -T hidns sh -ec 'test -s /app/data/hidns.db'
           docker compose restart hidns
+          export COMPOSE_FILE=docker-compose.yml
           docker compose up --no-build --wait --wait-timeout 120
           curl -fsS http://127.0.0.1:3001/api/init/status | jq -e '.data.dbReachable'
 

@@ -83,10 +83,10 @@ jobs:
 
       - name: Test Initialization (Fresh)
         id: init-fresh
-        continue-on-error: true
         run: |
           cd server
           rm -f .env
+          # SQLite 跨进程验证需要文件库。MySQL 8.4 的临时服务通过 TLS 完成首次认证。
           cat > .env << EOF
           DB_TYPE=${{ inputs.database }}
           ${{ inputs.database == 'postgresql' && 'DB_HOST=localhost
@@ -96,10 +96,11 @@ jobs:
           DB_NAME=dnsmgr_test' || '' }}
           ${{ inputs.database == 'mysql' && 'DB_HOST=localhost
           DB_PORT=3306
+          DB_SSL=true
           DB_USER=test
           DB_PASSWORD=test
           DB_NAME=dnsmgr_test' || '' }}
-          ${{ inputs.database == 'sqlite' && 'DB_PATH=:memory:' || '' }}
+          ${{ inputs.database == 'sqlite' && 'DB_PATH=./data/ci-hidns.db' || '' }}
           JWT_SECRET=test-secret-${{ inputs.database }}
           NODE_ENV=test
           EOF
@@ -109,22 +110,18 @@ jobs:
 
       - name: Test Basic Functions (with MOCK)
         id: test-basic
-        continue-on-error: true
         run: |
           cd server
           echo "MOCK_DNS_PROVIDERS=true" >> .env
           echo "MOCK_EMAIL_SERVICE=true" >> .env
           echo "MOCK_EXTERNAL_API=true" >> .env
 
-          # 不得加 || echo：加了之后该 step 的 outcome 恒为 success，
-          # 下面的「Check Critical Tests」就永远看不到真实失败。
           pnpm test
         env:
           CI: true
 
       - name: Test Data Persistence
         id: test-persistence
-        continue-on-error: true
         run: |
           cd server
           pnpm run test:seed
@@ -132,13 +129,11 @@ jobs:
 
       - name: Test After .env Removal
         id: test-no-env
-        continue-on-error: true
         run: |
           cd server
-          cp .env .env.backup
-          rm -f .env
-          pnpm run test:init-detect || true
-          mv .env.backup .env
+          mv .env .env.backup
+          trap 'mv .env.backup .env' EXIT
+          pnpm run test:init-detect
 
       - name: Test Database Migrations
         id: test-migrations
@@ -156,7 +151,6 @@ jobs:
 
       - name: Test Error Recovery
         id: test-recovery
-        continue-on-error: true
         run: |
           cd server
           pnpm run test:error-recovery
