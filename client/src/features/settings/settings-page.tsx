@@ -338,14 +338,14 @@ function PreferencesCard({ loading, data, onError, onSaved }: {
                     id="settings-background"
                     value={backgroundImage}
                     onChange={(event) => setBackgroundEdit(event.target.value)}
-                    placeholder="留空使用默认图；填 none 关闭背景"
+                    placeholder="留空使用纯色背景"
                   />
                   <Button variant="outline" size="sm" onClick={() => setBackgroundEdit('none')} disabled={backgroundImage === 'none'}>
                     关闭背景
                   </Button>
                 </div>
                 <p className="text-xs text-muted-foreground">
-                  仅接受 http(s) 地址；留空表示使用默认背景（t.hinswu.top/pixiv），保存后立即生效。
+                  仅接受 HTTP 或 HTTPS 图片地址，保存后生效。
                 </p>
                 {backgroundImage && backgroundImage !== 'none' && /^https?:\/\//.test(backgroundImage) && (
                   <div className="mt-1.5 h-[54px] w-24 overflow-hidden rounded-md border border-border">

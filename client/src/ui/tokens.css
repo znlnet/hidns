@@ -66,7 +66,7 @@
     --shell-h: 100dvh;
 
     /* ── 背景图分层（L1 图 / L2 蒙层 / L3 结构面 / L4 内容面） ── */
-    --app-bg-image: url('https://t.hinswu.top/pixiv');
+    --app-bg-image: none;
     --scrim-rgb: 255 255 255;
     /* 0.72：背景图是彩色的实拍/插画，0.56 时正文区仍会被图案抢注意力（实测截图） */
     /* 用户可调倍率（0-1，对应设置里的 0-100%）；只作用于蒙层，不动面板/顶栏 */
@@ -146,7 +146,7 @@
     color: hsl(var(--foreground));
     font-family: Inter, ui-sans-serif, system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', sans-serif;
     -webkit-font-smoothing: antialiased;
-    /* 背景图每次刷新会换一张（图源随机），用底色过渡把「闪变」变成「淡入」 */
+    /* 切换主题时平滑过渡 */
     transition: background-color 600ms ease;
   }
 

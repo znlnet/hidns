@@ -88,7 +88,7 @@ export function useThemeMode(): ThemeContextValue {
  * 安全要点：背景图是用户输入，会被拼进 CSS 变量——必须走 URL 解析 + 协议白名单，
  * 并用 JSON.stringify 转义，否则 `x'); } body{display:none} .a{ content:('` 这类值
  * 可以破坏整页样式（存储型 CSS 注入）。
- * 取值约定：空 = 用默认图；'none' = 显式关闭背景；其余 = 用户自定义 https/http 图片。
+ * 取值约定：空 = 纯色；'none' = 显式关闭背景；其余 = 用户自定义 https/http 图片。
  */
 export function applyBackgroundPreference(raw: string | undefined | null, opacity?: number): void {
   const root = document.documentElement;
@@ -102,42 +102,17 @@ export function applyBackgroundPreference(raw: string | undefined | null, opacit
     root.style.removeProperty('--scrim-user-scale');
   }
 
-  if (value === 'none') {
-    root.dataset.bg = 'off';
-    root.style.removeProperty('--app-bg-image');
-    return;
-  }
-
-  root.dataset.bg = 'on';
-  if (!value) {
-    root.style.removeProperty('--app-bg-image');
-    return;
-  }
+  root.dataset.bg = 'off';
+  root.style.removeProperty('--app-bg-image');
+  if (!value || value === 'none') return;
 
   let url: URL;
   try {
     url = new URL(value);
   } catch {
-    root.style.removeProperty('--app-bg-image');
     return;
   }
-  if (url.protocol !== 'https:' && url.protocol !== 'http:') {
-    root.style.removeProperty('--app-bg-image');
-    return;
-  }
+  if (url.protocol !== 'https:' && url.protocol !== 'http:') return;
+  root.dataset.bg = 'on';
   root.style.setProperty('--app-bg-image', 'url(' + JSON.stringify(url.href) + ')');
-}
-
-/**
- * 默认背景图来自第三方随机图源（t.hinswu.top/pixiv），自托管/内网实例默认会外连。
- * 构建期可用 `VITE_DEFAULT_BACKGROUND=none` 关掉（不请求、不显示），
- * 运行期仍可在「设置 → 偏好 → 背景图地址」填 `none` 或自定义 URL。
- */
-export function applyBuildTimeBackgroundPolicy(): void {
-  const flag = (import.meta.env.VITE_DEFAULT_BACKGROUND ?? '').toString().trim().toLowerCase();
-  if (flag === 'none' || flag === 'off' || flag === 'false' || flag === '0') {
-    const root = document.documentElement;
-    root.dataset.bg = 'off';
-    root.style.removeProperty('--app-bg-image');
-  }
 }

@@ -9,6 +9,7 @@ test.describe('登录', () => {
     await page.setViewportSize({ width: 360, height: 740 });
     await page.goto('/');
     await expect(page.locator('#username')).toBeVisible();
+    await expect(page.locator('body')).toHaveCSS('background-image', 'none');
     await expect(page.getByText(/把散落在各家的|交流群|核心能力/)).toHaveCount(0);
     await page.locator('#password').fill('visibility-check');
     await page.getByRole('button', { name: '显示密码' }).click();

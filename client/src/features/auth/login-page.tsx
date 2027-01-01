@@ -46,9 +46,9 @@ export interface LoginPageProps {
 }
 
 export function LoginPage({ onSuccess }: LoginPageProps) {
+  const [showPassword, setShowPassword] = useState(false);
   // 直接读 window.location：登录页可能在 Router 之外被渲染（测试、嵌入式），
   // 用 useSearchParams 会强制要求 Router 上下文。
-  const [showPassword, setShowPassword] = useState(false);
   const handleSuccess = onSuccess ?? (() => window.location.assign(resolveReturnTo(window.location.search)));
   const [step, setStep] = useState<'credentials' | '2fa' | 'verify-email' | 'reset-request' | 'reset-confirm'>('credentials');
   const [pendingCredentials, setPendingCredentials] = useState<Credentials | null>(null);
