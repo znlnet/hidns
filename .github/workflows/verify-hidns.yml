@@ -1,4 +1,4 @@
-name: HiDNS login release to Docker Hub
+name: HiDNS Docker Hub release verification
 on:
   push:
     branches: ['verify/hidns-74b563e46d6b']
@@ -6,71 +6,6 @@ permissions:
   contents: read
 jobs:
   image:
-    if: github.repository == 'znlnet/hidns'
-    runs-on: ubuntu-latest
-    timeout-minutes: 18
-    outputs:
-      digest: ${{ steps.publish.outputs.digest }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-          sparse-checkout: e2e
-      - uses: actions/checkout@v4
-        with:
-          ref: 2a5ea702206b045bbf09383f4122607dd014ea7f
-          path: source
-          persist-credentials: false
-      - name: Verify source and build linux/amd64
-        working-directory: source
-        run: |
-          set -euo pipefail
-          test "$(git rev-parse HEAD)" = "2a5ea702206b045bbf09383f4122607dd014ea7f"
-          test "$(git rev-parse HEAD^{tree})" = "3f89c4106103a06ac691b4907fc69192ac0a0d0a"
-          bash build.sh --test
-          test "$(docker image inspect hidns:local --format '{{.Os}}/{{.Architecture}}')" = linux/amd64
-          docker image inspect hidns:local --format '{{.Id}}' > "$RUNNER_TEMP/tested-id"
-      - name: SQLite setup, browser login and recreation without environment configuration
-        working-directory: source
-        run: |
-          set -euo pipefail
-          npm install -g pnpm@10.34.3 --ignore-scripts
-          pnpm --filter dnsmgr-e2e install --frozen-lockfile --ignore-scripts
-          cp ../e2e/smoke-docker.cjs e2e/
-          sed -E 's|^    image: .*|    image: hidns:local|' deploy/compose.yaml > deploy/ci.yaml
-          export COMPOSE_FILE="$PWD/deploy/ci.yaml"
-          trap 'docker compose down -v' EXIT
-          for phase in fresh restored; do
-            docker compose up -d --pull never --no-build --wait --wait-timeout 120
-            test "$(docker inspect hidns --format '{{.Image}}')" = "$(cat "$RUNNER_TEMP/tested-id")"
-            node e2e/smoke-docker.cjs "$phase"
-            curl -fsS http://127.0.0.1:3001/api/init/status | jq -e '.data | .initialized and .dbReachable and .hasUsers'
-            docker exec hidns sh -ec 'test "$(id -u)" = 1000 && test -s /app/data/hidns.db && grep -Eq "^JWT_SECRET=[a-f0-9]{64}$" /app/data/.env'
-            docker compose down
-          done
-      - name: Publish the tested image and verify digest
-        id: publish
-        env:
-          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
-        run: |
-          set -euo pipefail
-          : "${DOCKERHUB_TOKEN:?Missing DOCKERHUB_TOKEN}"
-          export DOCKER_CONFIG="$(mktemp -d)"
-          trap 'rm -rf -- "$DOCKER_CONFIG"' EXIT
-          token="$DOCKERHUB_TOKEN"
-          unset DOCKERHUB_TOKEN
-          printf '%s' "$token" | docker login docker.io --username znle --password-stdin
-          unset token
-          target="docker.io/znle/hidns:latest"
-          id=$(docker image inspect hidns:local --format '{{.Id}}')
-          test "$id" = "$(cat "$RUNNER_TEMP/tested-id")"
-          docker tag "$id" "$target"
-          docker push "$target" | tee "$RUNNER_TEMP/hidns-push.log"
-          digest=$(awk '{for (i=1; i<NF; i++) if ($i=="digest:") print $(i+1)}' "$RUNNER_TEMP/hidns-push.log" | tail -1)
-          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
-          echo "digest=$digest" >> "$GITHUB_OUTPUT"
-  verify:
-    needs: image
     if: github.repository == 'znlnet/hidns'
     runs-on: ubuntu-latest
     timeout-minutes: 18
@@ -90,8 +25,7 @@ jobs:
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "2a5ea702206b045bbf09383f4122607dd014ea7f"
           target=znle/hidns:latest
-          digest="${{ needs.image.outputs.digest }}"
-          [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
+          digest=sha256:3e11e637df8c74415bcb940598a592ba00b0aa839fe74c52d674ccb4b9fac349
           for delay in 0 4 8 16 32 60; do
             sleep "$delay"
             if docker pull "$target" && docker image inspect "$target" --format '{{range .RepoDigests}}{{println .}}{{end}}' | grep -F "@$digest"; then
