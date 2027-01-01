@@ -1,457 +1,201 @@
-# HiDNS - DNS Aggregation Management Platform
+<div align="center">
+  <img src="client/public/logo.svg" width="72" alt="HiDNS">
+  <h1>HiDNS · DNS 聚合管理平台</h1>
+  <p>用一个中文控制台管理多个服务商的域名、解析记录和团队权限。</p>
+  <p><strong>单容器部署</strong> · <strong>默认 SQLite</strong> · <strong>Linux AMD64</strong> · <a href="LICENSE">GPL-3.0</a></p>
+  <p><a href="#install">快速部署</a> · <a href="#compose">Compose 配置</a> · <a href="#setup">首次登录</a> · <a href="#changes">镜像改动</a> · <a href="#backup">备份与回滚</a> · <a href="#faq">排查问题</a></p>
+</div>
 
-> **原名**: DnsMgr (HiPm DnsMgr) | **现名**: HiDNS (HiPm DNS Aggregation Management Platform)
->
-> A modern DNS aggregation management platform built with React + TailwindCSS (frontend) and Node.js + TypeScript (backend).
+<a id="install"></a>
+## 快速部署
 
-对于中国用户请看: [简体中文文档](README_zh.md)
+在 Linux AMD64 主机上任选一种方式。默认使用简体中文界面和 **SQLite**，Docker 自动创建数据卷，安装向导自动生成密钥。无需手写 `.env`、创建数据目录或另装数据库。
 
-## Repository
-[![License](https://img.shields.io/github/license/HiPM-Tech/HiDNS)](https://github.com/HiPM-Tech/HiDNS/blob/main/LICENSE)
-[![Release](https://img.shields.io/github/release/HiPM-Tech/HiDNS)](https://github.com/HiPM-Tech/HiDNS/releases)
-![Downloads](https://gh-down-badges.linkof.link/HiPM-Tech/HiDNS)
-[![Issues](https://img.shields.io/github/issues/HiPM-Tech/HiDNS)](https://github.com/HiPM-Tech/HiDNS/issues)\
-[![Stars](https://img.shields.io/github/stars/HiPM-Tech/HiDNS?style=social)](https://github.com/HiPM-Tech/HiDNS/stargazers)
-[![Forks](https://img.shields.io/github/forks/HiPM-Tech/HiDNS?style=social)](https://github.com/HiPM-Tech/HiDNS/forks)\
-[![Release Build](https://github.com/HiPM-Tech/HiDNS/actions/workflows/release.yml/badge.svg)](https://github.com/HiPM-Tech/HiDNS/actions/workflows/release.yml)
-[![Docker Image](https://github.com/HiPM-Tech/HiDNS/actions/workflows/docker-build.yml/badge.svg)](https://github.com/HiPM-Tech/HiDNS/actions/workflows/docker-build.yml)
-
-[![Test Suite](https://github.com/HiPM-Tech/HiDNS/actions/workflows/test-suite.yml/badge.svg)](https://github.com/HiPM-Tech/HiDNS/actions/workflows/test-suite.yml)\
-[![Ask DeepWiki](https://deepwiki.com/badge.svg)](https://deepwiki.com/HiPM-Tech/HiDNS)
-[![zread](https://img.shields.io/badge/Ask_Zread-_.svg?style=flat-square&color=00b0aa&labelColor=000000&logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyB3aWR0aD0iMTYiIGhlaWdodD0iMTYiIHZpZXdCb3g9IjAgMCAxNiAxNiIgZmlsbD0ibm9uZSIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj4KPHBhdGggZD0iTTQuOTYxNTYgMS42MDAxSDIuMjQxNTZDMS44ODgxIDEuNjAwMSAxLjYwMTU2IDEuODg2NjQgMS42MDE1NiAyLjI0MDFWNC45NjAxQzEuNjAxNTYgNS4zMTM1NiAxLjg4ODEgNS42MDAxIDIuMjQxNTYgNS42MDAxSDQuOTYxNTZDNS4zMTUwMiA1LjYwMDEgNS42MDE1NiA1LjMxMzU2IDUuNjAxNTYgNC45NjAxVjIuMjQwMUM1LjYwMTU2IDEuODg2NjQgNS4zMTUwMiAxLjYwMDEgNC45NjE1NiAxLjYwMDFaIiBmaWxsPSIjZmZmIi8%2BCjxwYXRoIGQ9Ik00Ljk2MTU2IDEwLjM5OTlIMi4yNDE1NkMxLjg4ODEgMTAuMzk5OSAxLjYwMTU2IDEwLjY4NjQgMS42MDE1NiAxMS4wMzk5VjEzLjc1OTlDMS42MDE1NiAxNC4xMTM0IDEuODg4MSAxNC4zOTk5IDIuMjQxNTYgMTQuMzk5OUg0Ljk2MTU2QzUuMzE1MDIgMTQuMzk5OSA1LjYwMTU2IDE0LjExMzQgNS42MDE1NiAxMy43NTk5VjExLjAzOTlDNS42MDE1NiAxMC42ODY0IDUuMzE1MDIgMTAuMzk5OSA0Ljk2MTU2IDEwLjM5OTlaIiBmaWxsPSIjZmZmIi8%2BCjxwYXRoIGQ9Ik0xMy43NTg0IDEuNjAwMUgxMS4wMzg0QzEwLjY4NSAxLjYwMDEgMTAuMzk4NCAxLjg4NjY0IDEwLjM5ODQgMi4yNDAxVjQuOTYwMUMxMC4zOTg0IDUuMzEzNTYgMTAuNjg1IDUuNjAwMSAxMS4wMzg0IDUuNjAwMUgxMy43NTg0QzE0LjExMTkgNS42MDAxIDE0LjM5ODQgNS4zMTM1NiAxNC4zOTg0IDQuOTYwMVYyLjI0MDFDMTQuMzk4NCAxLjg4NjY0IDE0LjExMTkgMS42MDAxIDEzLjc1ODQgMS42MDAxWiIgZmlsbD0iI2ZmZiIvPgo8cGF0aCBkPSJNNCAxMkwxMiA0TDQgMTJaIiBmaWxsPSIjZmZmIi8%2BCjxwYXRoIGQ9Ik00IDEyTDEyIDQiIHN0cm9rZT0iI2ZmZiIgc3Ryb2tlLXdpZHRoPSIxLjUiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIvPgo8L3N2Zz4K&logoColor=ffffff)](https://zread.ai/HiPM-Tech/HiDNS)
-
-## Features
-
-- **Multi-provider Support**: Manage DNS records across 26 providers:
-  - **Domestic (China)**: Aliyun (阿里云), DNSPod (腾讯云), Huawei Cloud (华为云), Baidu Cloud (百度云)
-    Volcengine (火山引擎), JD Cloud (京东云), West Digital (西部数码), Qingcloud (青云)
-    BT Panel (宝塔), Aliyun ESA (阿里云 ESA), Tencent EdgeOne (腾讯 EdgeOne), Rainyun (雨云), VPS8
-  - **International**: Cloudflare, NameSilo, Spaceship, PowerDNS, DNS.LA, DNSHE, HiDNS, CaihongDNS (彩虹DNS聚合), Gcore
-
-- **Advanced Features**:
-  - WHOIS query with intelligent caching (registrar mode support)
-  - Domain renewal management (automated renewal scheduling)
-  - NS monitoring and failover (high availability保障)
-  - API Token management (fine-grained permission control)
-  - Cloudflare Tunnel integration
-  - Multi-language support (Chinese/English/Japanese/Spanish)
-  - OAuth2/OIDC single sign-on
-  - WebAuthn/Passkeys passwordless login
-  - TOTP two-factor authentication
-  - Complete audit logging system
-  - Security policies and login restrictions
-  - Email notification and template management
-
-- **Multi-user & Team Management**: Role-based access (admin/member), team-based domain sharing
-- **Full DNS Record Management**: CRUD for all record types (A, AAAA, CNAME, MX, TXT, SRV, CAA, etc.)
-- **Modern UI**: React 19 + TailwindCSS with responsive design
-- **API Documentation**: Swagger UI at `/api/docs`
-- **Extensible Architecture**: Abstract DNS interface makes adding new providers easy
-
-## Provider Type & Alias Mapping
-
-When creating/updating DNS accounts, the API normalizes lego-style provider names to internal provider types.
-
-| Internal Type | Supported Aliases |
-|---|---|
-| `aliyun` | `aliyun`, `alidns` |
-| `aliyunesa` | `aliesa` |
-| `baidu` | `baiducloud` |
-| `huawei` | `huaweicloud` |
-| `huoshan` | `huoshan`, `volcengine` |
-| `west` | `westcn` |
-| `cloudflare` | `cloudflare` |
-| `jdcloud` | `jdcloud` |
-| `namesilo` | `namesilo` |
-| `rainyun` | `rainyun` |
-| `powerdns` | `powerdns`, `pdns` |
-| `dnspod` | `dnspod`, `tencentcloud` |
-| `tencenteo` | `tencenteo`, `edgeone` |
-| `dnsla` | `dnsla` |
-| `bt` | `bt` |
-| `qingcloud` | `qingcloud` |
-| `spaceship` | `spaceship` |
-| `dnshe` | `dnshe` |
-| `HiDNS` | `HiDNS` |
-| `caihongdns` | `caihongdns` |
-| `vps8` | `vps8` |
-| `gcore` | `gcore` |
-
-## Architecture
-
-### Architecture Overview
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/architecture/hidns-architecture-dark.png">
-  <img alt="HiDNS architecture overview: operations user to React SPA to Express API to the unified data access layer, with the DNS provider adapter layer, background jobs, DNS resolver and the MCP server alongside" src="docs/architecture/hidns-architecture-light.png">
-</picture>
-
-> **Interactive version** — pan/zoom, search, focus tracing, light/dark themes, presentation mode and PNG/SVG export:
-> [`docs/architecture/hidns-architecture.html`](docs/architecture/hidns-architecture.html) (download and open it in a browser).
-
-### System Architecture
-
-```
-HiDNS/
-├── server/          # Node.js + TypeScript backend
-│   └── src/
-│       ├── lib/dns/ # DNS provider adapters (abstract interface)
-│       ├── routes/  # REST API routes
-│       ├── middleware/ # auth, errorHandler, rateLimit, requestLogger
-│       ├── service/ # business services & schedulers
-│       │   ├── whois/               # WHOIS submodule (lookup/checker/cache/scheduler)
-│       │   ├── renewalScheduler.ts  # domain renewal scheduling
-│       │   ├── nsMonitorJob.ts      # NS monitoring task
-│       │   ├── serviceMonitorJob.ts # service monitor + dns_failover task
-│       │   ├── taskManager.ts       # task manager (concurrency/timeout/dedupe)
-│       │   ├── dns-provider-service.ts, audit.ts, token.ts, session.ts
-│       │   └── systemState.ts       # single source of truth for init state
-│       └── db/      # four-layer database architecture
-│           ├── bal/                 # business adapter layer (business-adapter.ts, only SQL exit)
-│           ├── dal/                 # abstraction layer (connection pool, builder, compiler, types)
-│           ├── dl/                  # drivers (sqlite / mysql / postgresql, BaseDriver)
-│           └── dsm/                 # declarative schema, reconciler, migrations, backup
-└── client/          # React 19 + Vite 8 + TailwindCSS
-     └── src/
-         ├── app/      # app-shell, protected-shell, require-admin, realtime, nav
-         ├── features/ # all page code lives here (api.ts + use-*.ts + page + tests)
-         ├── ui/       # design-system primitives (Radix + CVA + tailwind-merge)
-         ├── lib/      # http.ts (typed fetch + ensureOk), theme.tsx, format.ts
-         ├── copy/     # Simplified-Chinese copy
-         ├── components/ # ErrorBoundary only (no global toast)
-         └── App.tsx   # route table declared in one place
-```
-
-### Database Architecture (Multi-Layer Design)
-
-HiDNS implements a strict multi-layer database architecture:
-
-```
-Routes/Service Layer → Business Adapter Layer(BAL) → Core Layer(DAC) → Driver Layer(DL) → Database
-                                        ↕
-                           Declarative Schema Management(DSM)
-```
-
-**Layer 1: Business Adapter Layer** (`server/src/db/bal/`)
-- Functional API: `query()`, `get()`, `execute()`, `insert()`, `run()`
-- Business operation modules: 38 `*Operations` objects (`UserOperations`, `DnsAccountOperations`, …) — the full list is §数据库 7 of `root.ai.md`
-- All database operations MUST go through this layer
-- Automatic logging and performance monitoring
-
-**Layer 2: Database Abstraction Layer** (`server/src/db/dal/`)
-- Unified type definitions
-- Connection manager (singleton pattern)
-- Database configuration management
-- Query builder & SQL compiler
-
-**Layer 3: Driver Layer** (`server/src/db/dl/`)
-- MySQL driver (connection pool)
-- PostgreSQL driver (connection pool)
-- SQLite driver (Node.js built-in `node:sqlite`)
-- Common SQL compilation logic unified in `BaseDriver` base class
-
-**Layer 4: Declarative Schema Management** (`server/src/db/dsm/`)
-- Declarative Schema definitions (`complete-schema.ts`)
-- Schema reconciler (auto-detect and sync table structure differences)
-- Data migration runner (legacy system upgrades)
-- Version management
-
-### Database API Usage
-
-```typescript
-// ✅ Correct - Use business adapter functions
-import { query, get, execute, insert, UserOperations } from '../db';
-
-const user = await get<User>('SELECT * FROM users WHERE id = ?', [userId]);
-const users = await query<User>('SELECT * FROM users WHERE status = ?', ['active']);
-const id = await insert('INSERT INTO users (name, email) VALUES (?, ?)', [name, email]);
-
-// Use business operation modules
-const user = await UserOperations.getById(1);
-```
-
-See [ARCHITECTURE.md](ARCHITECTURE.md) for detailed architecture documentation.
-
-## Quick Start
-
-### Prerequisites
-- Node.js >= 18
-- pnpm
-
-### Install Dependencies
+### 方式一 · Docker 一行启动
 
 ```bash
-pnpm install
+docker run -d --name hidns --restart unless-stopped --init -p 127.0.0.1:3001:3001 -v hidns-data:/app/data znle/hidns:sha-74b563e46d6b
 ```
 
-### Development
+<a id="compose"></a>
+### 方式二 · Docker Compose 部署
 
-#### Mode 1: Concurrent Start (Recommended for most users)
+在空目录中新建 `compose.yaml`，复制以下完整配置并保存。也可以直接使用仓库里的 [compose.yaml](https://github.com/znlnet/hidns/blob/c47c7acde97dd244fc8feb09e587ac382c5ddbac/deploy/compose.yaml)。
 
-Start both frontend and backend with a single command (runs on separate ports):
+```yaml
+services:
+  hidns:
+    image: znle/hidns:sha-74b563e46d6b
+    container_name: hidns
+    restart: unless-stopped
+    init: true
+    ports:
+      - "127.0.0.1:3001:3001"
+    volumes:
+      - hidns-data:/app/data
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+volumes:
+  hidns-data:
+    name: hidns-data
+```
+
+在 `compose.yaml` 所在目录启动服务。
 
 ```bash
-# Start both server (port 3001) and client (port 5173) in parallel
+docker compose up -d
+```
+
+Docker 会自动创建 `hidns-data` 数据卷，保存数据库、管理员账号和密钥。
+
+请使用上面的配置启动 `znle/hidns`。仓库根目录的 `docker-compose.yml` 使用不同的镜像和挂载方式。
+
+<a id="setup"></a>
+## 首次登录
+
+**本机打开 [安装向导](http://127.0.0.1:3001/setup)**。保留 SQLite 默认值，点击「测试连接」→「下一步」，填写管理员用户名、邮箱和密码，点击「创建并完成」。以后使用 [登录页](http://127.0.0.1:3001/login)。
+
+默认只允许本机访问，防止别人抢先创建管理员。
+
+<details>
+<summary>部署在另一台 Linux 服务器上，怎么打开？</summary>
+
+在自己的电脑建立 SSH 隧道，保持连接并打开 [远程安装向导](http://127.0.0.1:13001/setup)。将 `user@server` 替换为你的 SSH 登录地址。
+
+```bash
+ssh -N -L 13001:127.0.0.1:3001 user@server
+```
+
+</details>
+
+首次初始化时，应用将密钥写入数据卷中的 `.env`。本版本第一次重启后可能需要重新登录。已有管理员和域名数据仍保留。登录后可在「安全」开启二次验证，然后到「DNS 账户 → 新增账户」接入服务商。
+
+> **已有实例请保留原挂载。** 两种快速部署都使用 `hidns-data` 卷。如果以前用的是 `./data` 和自定义密钥，请按[原部署方式](https://github.com/znlnet/hidns/blob/c47c7acde97dd244fc8feb09e587ac382c5ddbac/docs/deploy-advanced.md)升级，切勿对空卷重新初始化。
+
+## 常用操作
+
+| 操作 | Docker | Docker Compose |
+| --- | --- | --- |
+| 查看运行状态 | `docker ps -f name=hidns` | `docker compose ps` |
+| 查看日志 | `docker logs --tail 100 hidns` | `docker compose logs --tail 100 hidns` |
+| 停止 | `docker stop hidns` | `docker compose stop` |
+| 再次启动 | `docker start hidns` | `docker compose start` |
+| 重启 | `docker restart hidns` | `docker compose restart` |
+
+初始化后访问 [状态接口](http://127.0.0.1:3001/api/init/status)，`data.initialized`、`data.hasUsers` 和 `data.dbReachable` 应全部为 `true`。需要反向代理或把数据存放在指定目录时，请看[进阶部署](https://github.com/znlnet/hidns/blob/c47c7acde97dd244fc8feb09e587ac382c5ddbac/docs/deploy-advanced.md)。
+
+## 功能概览
+
+这是 [HiPM-Tech/HiDNS](https://github.com/HiPM-Tech/HiDNS) 的自托管分支。[当前镜像](https://hub.docker.com/r/znle/hidns/tags)对应[源码 74b563e](https://github.com/znlnet/hidns/tree/74b563e46d6b75c846631f56af6396396668c563)。
+
+| 你想做什么 | 在哪里操作 |
+| --- | --- |
+| 同时管理 Cloudflare、DNSPod、阿里云、Dynadot 等账户 | 在「DNS 账户」新增账户，在「域名」查看对应记录。支持范围见[服务商注册表](server/src/lib/dns/providers/registry.ts) |
+| 管理 A、AAAA、CNAME、MX、TXT 等记录 | 进入「域名」选择目标域名。线路、代理开关和记录类型取决于服务商 |
+| 跟踪可用性和过期情况 | 打开「服务监控」「NS 监控」或「域名续期」 |
+| 让同事或脚本只操作指定域名 | 用「团队」共享资源，在「API 令牌」限制范围和有效期，管理员可查「审计日志」 |
+| 保护管理入口 | 在「安全」配置二次验证或通行密钥。对接统一登录可参考[认证说明](docs/architecture/authentication.md) |
+
+<a id="changes"></a>
+## 自托管镜像与部署方案改了什么
+
+下表介绍本页所用的 [Docker 镜像](https://hub.docker.com/r/znle/hidns/tags) 和配套部署方案。镜像基于 [74b563e](https://github.com/znlnet/hidns/tree/74b563e46d6b75c846631f56af6396396668c563) 构建。相对上游基线 [1774844](https://github.com/znlnet/hidns/commit/1774844a78599e003f7f10af944e733187d3e257)，保留简体中文界面和现有 DNS 适配器。详细差异见 [PR #1](https://github.com/znlnet/hidns/pull/1/files) 和[审计记录](https://github.com/znlnet/hidns/blob/c47c7acde97dd244fc8feb09e587ac382c5ddbac/SECURITY_AUDIT.md)。
+
+| 范围 | 改动 | 对现有部署的影响 |
+| --- | --- | --- |
+| Docker 部署 | 新增 Docker 一行启动和免配置 Compose。镜像以非 root 用户运行，Compose 还启用只读根目录和临时内存盘 | Docker 自动创建命名卷。原有绑定目录仍需允许 UID 1000 读写 |
+| SQLite | 沿用向导默认的 SQLite，增加默认路径检查、跨进程持久化和重连测试 | 保留整个数据卷及隐藏文件。已有外部数据库的实例不会自动迁移 |
+| 账户与令牌 | 服务商隐藏字段不再返回。API 令牌和团队只读成员查看的是掩码。创建和编辑令牌时统一校验域名权限，改名保留原有效期 | 复查旧令牌的域名范围，历史空白名单可能代表全部域名 |
+| 代理与会话 | 按可信代理跳数处理客户端地址、协议和主机。快速版自动生成密钥，进阶版可自行指定 | 直连和反代配置不同。保留原密钥，变更密钥会使旧会话失效 |
+| 构建与发布 | 冻结依赖，排除本地密钥、数据库和构建缓存。新增 `build.sh --test`，发布流程先测试、再推送并比对摘要 | 镜像按源码提交号标记。不会随普通分支提交覆盖 `latest` |
+| 独立可执行版 | 默认关闭自动更新。主动开启后校验版本、平台、文件长度和 SHA-256 | Docker 部署仍通过拉取镜像更新。摘要校验不提供独立发布者签名 |
+
+**数据保护范围**　API 掩码只控制显示。数据库中的 DNS 服务商凭据尚未单独加密，请限制数据库、备份和主机的访问权限。不要把 `.env`、`data`、真实令牌或未脱敏日志上传到仓库。
+
+<a id="backup"></a>
+## 备份与回滚
+
+快速版将 SQLite、安装标记和密钥保存在 `hidns-data` 卷中，容器内路径是 `/app/data`。删除容器后可以使用同一个卷恢复数据。请勿执行 `docker compose down -v` 或删除该卷。
+
+**升级前备份**。下面的命令适用于正在运行的快速版。它会短暂停机，复制完整数据目录（含隐藏文件）后自动重新启动。备份包含服务商凭据，请加密保管。
+
+```bash
+(
+  set -eu
+  umask 077
+  backup="$HOME/hidns-$(date +%Y%m%d-%H%M%S)"
+  mkdir "$backup"
+  docker stop hidns
+  trap 'docker start hidns' EXIT
+  docker cp hidns:/app/data/. "$backup/"
+  test -s "$backup/hidns.db"
+  test -s "$backup/.env"
+  printf '已备份到 %s\n' "$backup"
+)
+```
+
+**更换镜像**。记下当前标签，先拉取新标签。Compose 用户修改 `image` 后执行 `docker compose up -d`。Docker 用户先停止并移除旧容器，再使用原命令和新标签启动，保留 `-v hidns-data:/app/data`。
+
+**回滚**。若数据库结构未变，可换回旧镜像标签。若已迁移数据库，请先停机，使用与旧版本匹配的备份恢复到新卷并核对数据，保留现有卷直到确认恢复成功。使用宿主机目录的实例请参考[进阶版备份与恢复](https://github.com/znlnet/hidns/blob/c47c7acde97dd244fc8feb09e587ac382c5ddbac/docs/deploy-advanced.md#backup)。
+
+## 从源码构建
+
+需要 Git、Bash、OpenSSL 和 Docker。以下命令取出与本次镜像标签相同的源码。请在切换到该提交后运行构建脚本。
+
+```bash
+git clone https://github.com/znlnet/hidns.git hidns-src
+cd hidns-src
+git checkout --detach 74b563e46d6b75c846631f56af6396396668c563
+bash build.sh --test
+```
+
+| 命令 | 结果 |
+| --- | --- |
+| `bash build.sh` | 按本机架构构建 `hidns:local` |
+| `bash build.sh --test` | 构建并在断网、无宿主机端口映射的临时容器内验证首页、SQLite、管理员和重启持久化，结束后清理临时卷 |
+| `bash build.sh --up` | 自测通过后，用本地版 Compose 启动或更新服务。首次运行可自动生成密钥 |
+| `bash build.sh --test --pull --no-cache` | 更新基础镜像并禁用构建缓存后自测 |
+
+同一主机上不要同时运行镜像版和源码版的默认配置，两者都使用容器名 `hidns` 和端口 3001。构建脚本不会推送镜像。
+
+### 开发与验证
+
+使用 Node.js 24.22.1 或更高的兼容版本，pnpm 10.34.3。在源码根目录执行。
+
+```bash
+pnpm install --frozen-lockfile
+pnpm gate
 pnpm dev
 ```
 
-Access: http://localhost:5173
+`pnpm gate` 检查文档路径、版本、代码规范、类型、构建和单元测试。它不包含 Docker 启动或全部浏览器测试。开发服务器分别监听 5173 和 3001。服务启动后在 `/api/docs` 查看 Swagger UI，具体字段、错误码和权限见 [API 文档](https://github.com/znlnet/hidns/blob/c47c7acde97dd244fc8feb09e587ac382c5ddbac/docs/api.md)。
 
-> First startup note: if the system is not initialized yet, open the setup wizard at `http://localhost:5173/setup` (or `http://localhost:3001/setup` in unified mode) to configure DB and create the first admin.
+<a id="faq"></a>
+## 排查问题
 
-#### Mode 2: Separate Start (For advanced users)
-
-Start frontend and backend independently in separate terminals:
-
-```bash
-# Terminal 1 - Backend only (port 3001)
-cd server && pnpm dev
-
-# Terminal 2 - Frontend only (port 5173)
-cd client && pnpm dev
-```
-
-### Production Build
+| 现象 | 先检查什么 |
+| --- | --- |
+| 拉取时报 `pull access denied` 或 `manifest unknown` | 核对 Docker Hub 仓库、账号读取权限和标签。这个版本需指定完整的 `sha-74b563e46d6b` 标签 |
+| 提示找不到匹配的架构 | 本次发布面向 `linux/amd64`。其他架构可先在目标设备上从源码执行 `bash build.sh --test` |
+| 局域网访问服务器 IP 超时 | 默认只绑定回环地址。使用 SSH 隧道或配置受限的 HTTPS 代理 |
+| 登录后反复返回登录页 | 确认 HTTPS、Cookie 与反代跳数匹配，检查重建时是否换了 JWT 密钥 |
+| SQLite 报只读或无法打开文件 | 检查数据卷的可写性和剩余空间。不要把根文件系统改成全局可写 |
+| 重启后又看到向导 | 暂停初始化，核对 Compose 工作目录、挂载源、数据库文件及 `data/.env`。不要重置现有数据库 |
+| 容器健康但无法使用 | 查看 `data.dbReachable` 和最近日志。数据库不可用时先恢复连接，再排查登录 |
 
 ```bash
-pnpm build
+docker ps -a -f name=hidns
+docker logs --tail=100 hidns
+docker inspect hidns --format '{{range .Mounts}}{{.Source}} -> {{.Destination}}{{println}}{{end}}'
+docker exec hidns sh -c 'id && ls -ld /app/data && test -w /app/data'
 ```
 
-### Source Code - Unified Mode (Single Port)
+## 参考资料
 
-Run both frontend and backend on the same port (3001) - backend serves static files:
-
-```bash
-# Step 1: Build frontend first
-pnpm --filter client build
-
-# Step 2: Start backend only (serves both API and frontend on port 3001)
-cd server && pnpm dev
-```
-
-Access: http://localhost:3001
-
-This mode is useful when you want:
-- Only one port exposed
-- Same behavior as Docker deployment
-- Simpler reverse proxy configuration
-
-### Docker Deployment
-
-Docker deployment uses all-in-one mode (frontend + backend in single container).
-
-#### Option 1: Use Pre-built Image (Recommended)
-
-```bash
-# Run with pre-built image from GitHub Container Registry
-docker run -d \
-  -p 3001:3001 \
-  -v $(pwd)/data:/app/data \
-  --name hidns \
-  ghcr.io/hipm-tech/hidns:latest
-```
-
-Or use Docker Compose:
-
-```bash
-# Download compose file
-curl -O https://raw.githubusercontent.com/HiPM-Tech/HiDNS/main/docker-compose.yml
-
-# Start service
-docker-compose up -d
-```
-
-#### Option 2: Build from Source
-
-```bash
-# Build and run
-docker build -t hidns .
-docker run -d \
-  -p 3001:3001 \
-  -v $(pwd)/data:/app/data \
-  --name hidns \
-  hidns
-```
-
-Access: http://localhost:3001
-
-### Environment Variables
-
-Copy `.env.example` to `.env` in the `server/` directory:
-
-```bash
-cp server/.env.example server/.env
-```
-
-| Variable | Default | Description |
-|----------|---------|-------------|
-| `PORT` | `3001` | Server port |
-| `NODE_ENV` | `development` | Runtime environment |
-| `JWT_SECRET` | unset | Base JWT secret; if unset, server falls back to an insecure default (set this in production) |
-| `DB_PATH` | `./HiDNS.db` | SQLite database path |
-| `DB_TYPE` | `sqlite` | Database type: `sqlite`, `mysql`, or `postgresql` |
-| `DB_HOST` | - | Database host (for MySQL/PostgreSQL) |
-| `DB_PORT` | - | Database port (for MySQL/PostgreSQL) |
-| `DB_NAME` | - | Database name (for MySQL/PostgreSQL) |
-| `DB_USER` | - | Database user (for MySQL/PostgreSQL) |
-| `DB_PASSWORD` | - | Database password (for MySQL/PostgreSQL) |
-| `DB_SSL` | `false` | Enable SSL for MySQL/PostgreSQL |
-
-### JWT runtime secret rotation (important)
-
-- JWT signing uses: `JWT_SECRET + runtime_secret` (from DB table `runtime_secrets`).
-- A per-runtime secret is generated/stored automatically if missing.
-- During setup, after creating the first admin, runtime secrets are rotated.
-- Existing JWT tokens become invalid when runtime secret changes.
-
-## Initialization & Security Notes
-
-- `/api/init/*` endpoints are intended for pre-setup initialization.
-- Once the system is initialized (DB ready + users exist), `/api/init/database` rejects re-initialization with `403`.
-- Admin credentials are created by setup wizard/API (`/api/init/admin`), not by a fixed default account.
-
-## API Documentation
-
-After starting the server, visit: `http://localhost:3001/api/docs`
-
-## Record Model Notes
-
-- DNS records still expose the generic `line` field for backward compatibility.
-- For Cloudflare, use provider-specific fields in request/response payloads:
-  - `cloudflare.proxied`: proxy switch (`true` = proxied, `false` = DNS only)
-  - `cloudflare.proxiable`: whether the current record type can be proxied
-- Write precedence for Cloudflare create/update:
-  - If `cloudflare.proxied` is provided, it is used.
-  - Otherwise, fallback to `line` (`'1'` = proxied, `'0'` = DNS only).
-
-## The DnsAdapter Contract
-
-Registration steps are in **Adding New DNS Providers** below. Providers are directory-based adapters declared in `providers/registry.ts` — there is no `DnsHelper.ts` switch and no `DNS_PROVIDERS` map (that section of older docs is wrong).
-
-The adapter must implement the `DnsAdapter` interface (`server/src/lib/dns/DnsInterface.ts`):
-
-```typescript
-interface DnsAdapter {
-  check(): Promise<boolean>;
-  getDomainList(...): Promise<PageResult<DomainInfo>>;
-  getDomainRecords(...): Promise<PageResult<DnsRecord>>;
-  addDomainRecord(...): Promise<string | null>;
-  updateDomainRecord(...): Promise<boolean>;
-  deleteDomainRecord(...): Promise<boolean>;
-  setDomainRecordStatus(...): Promise<boolean>;
-  // ...
-}
-```
-
-## Tech Stack
-
-**Backend:**
-- Node.js ≥ 24.22.1 + TypeScript
-- Express.js
-- SQLite (Node.js built-in `node:sqlite`, requires Node 24), MySQL (mysql2), PostgreSQL (pg)
-- JWT authentication
-- Swagger/OpenAPI documentation
-- node-cron / node-schedule: Task scheduling
-- nodemailer: Email sending
-- @simplewebauthn/server: WebAuthn support
-- otplib: TOTP generation and verification
-- HTTP client: built-in `fetch` via `server/src/lib/proxy-http.ts` (no axios)
-
-**Frontend:**
-- React 19 + TypeScript
-- Vite 8
-- TailwindCSS v3.4
-- React Router 7
-- @tanstack/react-query 5
-- lucide-react (the only icon set; no UI component library)
-- react-hook-form: Form management
-- zod: Data validation
-- date-fns: Date handling
-- clsx / tailwind-merge: CSS class merging
-
-## License
-
-GPL-3.0 — see [LICENSE](LICENSE).
-
-## Language Policy
-
-HiDNS UI ships in **Simplified Chinese only**. The i18next stack and every `client/src/i18n/**` / `client/src/pages/**` file were removed in the 2026-10 frontend rebuild — there is no language selector, no `resources` map, and no translation keys to extend.
-
-- User-facing copy lives in `client/src/copy/zh-CN.ts` and inside each `client/src/features/<domain>/` module.
-- Adding a language is not a supported contribution path today; a reintroduced i18n framework would be an architecture change and is explicitly forbidden by `root.ai.md` §客户端架构.
-
-See [`root.ai.md`](root.ai.md) §客户端架构 for the authoritative client rules.
-
-## Adding New DNS Providers
-
-Providers are class-based adapters under `server/src/lib/dns/providers/<provider>/` and are declared — not switched on. The authoritative steps live in [`root.ai.md`](root.ai.md) §DNS提供商适配器; short version:
-
-1. **Implement the adapter**: `providers/<name>/adapter.ts` implementing `DnsAdapter` (`server/src/lib/dns/DnsInterface.ts`), plus `auth.ts` and `index.ts`. Extend `BaseAdapter` from `providers/common.ts`.
-2. **Route HTTP through the proxy layer**: use `requestJson` / `requestXml` (`providers/http.ts`) or `fetchWithFallback`. Native `fetch` is forbidden — it hangs behind a proxy.
-3. **Register the definition**: add the provider to `PROVIDERS` in `providers/registry.ts` (name, capabilities, config fields, `lineSource` + `defaultLine`, `capabilities.redirect`). Named-export the adapter class from `providers/index.ts`; `adapterFactory` in `registry.ts` does the wiring.
-4. **Respect the adapter invariants**: real upstream `RecordId`, throwing `getRecordLines()` on failure, capability bits enforced at the call site (§DNS接口定义 2.1–2.3).
-5. **Contract tests**: `server/src/lib/dns/__tests__/adapter-contract.test.ts` must pass — it checks `DEFAULT_LINE` against the registry `defaultLine`.
-6. **No frontend edit needed**: the account form is generated from `ProviderConfigField[]`; there is no hard-coded provider list in the client.
-
----
-
-## 🛡️ AI Censorship & Code Quality
-
-HiDNS adopts a strict AI code review mechanism to ensure code quality and project standards.
-
-### Code Review Standards
-
-- **P0 Level** (Must Fix): Database standards, security vulnerabilities, functional defects
-- **P1 Level** (Recommended Fix): Code quality, performance, layering violations (§数据库 2), missing log rate-limiting (§日志 9)
-- **P2 Level** (Optional Optimization): Code comments, naming conventions, abstraction reuse
-
-### Core Requirements
-
-1. ✅ All database operations MUST go through the Business Adapter Layer
-2. ✅ JWT authentication uses dual-key structure
-3. ✅ Complete logging (requests, responses, errors, business operations)
-4. ✅ OAuth2/OIDC standard support
-5. ✅ Declarative schema (DSM) with automatic reconciliation, no ad-hoc DDL
-
-### Documentation
-
-- [Project Standards](root.ai.md) — **authoritative**: database layers, logging, routing, providers, client structure, gates, release process, review process
-- [API Reference](docs/api.md) — **authoritative**: endpoints, parameters, auth, token permission mapping
-- [Documentation Index](docs/README.md) — which doc is authoritative, which is historical
-- [Architecture Overview](docs/architecture/overview.md) — explanatory, follows the two sources above
-
-## Star History
-
-<a href="https://www.star-history.com/?repos=HiPM-Tech%2FHiDNS&type=date&legend=top-left">
- <picture>
-   <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=HiPM-Tech/HiDNS&type=date&theme=dark&legend=top-left" />
-   <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/chart?repos=HiPM-Tech/HiDNS&type=date&legend=top-left" />
-   <img alt="Star History Chart" src="https://api.star-history.com/chart?repos=HiPM-Tech/HiDNS&type=date&legend=top-left" />
- </picture>
-</a>
-
-## Community & Support
-
-- **GitHub Repository**: https://github.com/HiPM-Tech/HiDNS
-- **Telegram Group**: https://t.me/HiDNSManager
-- **QQ Group**: 1134828751 ([join](https://qm.qq.com/q/8XV9poLoGI))
-- **License**: GPL-3.0
-
-## ☕ Sponsor
-
-If you find HiDNS helpful, consider buying me a coffee! Your support keeps the project alive and motivated.
-
-<p align="center">
-  <img src="mm_reward_qrcode_1785249713101.png" width="200" alt="Reward QR Code" />
-  <img src="1785249805924.jpg" width="200" alt="Donation QR Code" />
-</p>
-
-<p align="center">
-  <i>Reward Code &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; Donation Code</i>
-</p>
-
----
-
-<p align="center">
-  Made with ❤️ by HiPM Tech
-</p>
+- [服务商接入与记录字段](https://github.com/znlnet/hidns/blob/c47c7acde97dd244fc8feb09e587ac382c5ddbac/README_zh.md) · [开发规范](root.ai.md) · [架构说明](docs/architecture/overview.md)
+- [安全审计与已知限制](https://github.com/znlnet/hidns/blob/c47c7acde97dd244fc8feb09e587ac382c5ddbac/SECURITY_AUDIT.md) · [仓库 CI](https://github.com/znlnet/hidns/actions) · [上游项目](https://github.com/HiPM-Tech/HiDNS)
+- 本项目遵循 [GPL-3.0](LICENSE)。感谢上游作者及贡献者。
