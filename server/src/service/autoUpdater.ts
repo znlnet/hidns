@@ -73,6 +73,10 @@ export async function stageUpdate(update: Update, directory: string): Promise<st
     const hash = createHash('sha256');
     let size = 0;
     const reader = response.body.getReader();
+    // 读取首块就失败时，pipeline 可能先于异步打开文件的操作拒绝。
+    // 等写入流真正关闭后再清理目录，避免迟到的文件创建导致 ENOTEMPTY。
+    const output = createWriteStream(file, { flags: 'wx', mode: 0o700 });
+    const closed = new Promise<void>((resolve) => output.once('close', resolve));
     await pipeline(async function* () {
       try {
         while (true) {
@@ -86,7 +90,7 @@ export async function stageUpdate(update: Update, directory: string): Promise<st
       } finally {
         await reader.cancel();
       }
-    }, createWriteStream(file, { flags: 'wx', mode: 0o700 }), { signal });
+    }, output, { signal }).finally(() => closed);
     if (size !== update.size || 'sha256:' + hash.digest('hex') !== update.digest) {
       throw new Error('Release size or SHA-256 mismatch');
     }
