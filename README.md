@@ -3,7 +3,7 @@
   <h1>HiDNS · DNS 聚合管理平台</h1>
   <p>用一个中文控制台管理多个服务商的域名、解析记录和团队权限。</p>
   <p><strong>单容器部署</strong> · <strong>默认 SQLite</strong> · <strong>Linux AMD64</strong> · <a href="LICENSE">GPL-3.0</a></p>
-  <p><a href="#install">快速部署</a> · <a href="#compose">Compose 配置</a> · <a href="#setup">首次登录</a> · <a href="#changes">本分支改动</a> · <a href="#backup">备份与回滚</a> · <a href="#faq">排查问题</a></p>
+  <p><a href="#install">快速部署</a> · <a href="#compose">Compose 配置</a> · <a href="#setup">首次登录</a> · <a href="#changes">镜像改动</a> · <a href="#backup">备份与回滚</a> · <a href="#faq">排查问题</a></p>
 </div>
 
 <a id="install"></a>
@@ -20,7 +20,7 @@ docker run -d --name hidns --restart unless-stopped --init -p 127.0.0.1:3001:300
 <a id="compose"></a>
 ### 方式二 · Docker Compose 部署
 
-在空目录中新建 `compose.yaml`，复制以下完整配置并保存。也可以直接使用仓库里的 [compose.yaml](deploy/compose.yaml)。
+在空目录中新建 `compose.yaml`，复制以下完整配置并保存。也可以直接使用仓库里的 [compose.yaml](https://github.com/znlnet/hidns/blob/c47c7acde97dd244fc8feb09e587ac382c5ddbac/deploy/compose.yaml)。
 
 ```yaml
 services:
@@ -52,7 +52,7 @@ docker compose up -d
 
 Docker 会自动创建 `hidns-data` 数据卷，保存数据库、管理员账号和密钥。
 
-如果已下载本分支源码，请在 `deploy/` 目录执行启动命令。仓库根目录的 `docker-compose.yml` 用于源码构建。
+请使用上面的配置启动 `znle/hidns`。仓库根目录的 `docker-compose.yml` 使用不同的镜像和挂载方式。
 
 <a id="setup"></a>
 ## 首次登录
@@ -74,7 +74,7 @@ ssh -N -L 13001:127.0.0.1:3001 user@server
 
 首次初始化时，应用将密钥写入数据卷中的 `.env`。本版本第一次重启后可能需要重新登录。已有管理员和域名数据仍保留。登录后可在「安全」开启二次验证，然后到「DNS 账户 → 新增账户」接入服务商。
 
-> **已有实例请保留原挂载。** 两种快速部署都使用 `hidns-data` 卷。如果以前用的是 `./data` 和自定义密钥，请按[原部署方式](docs/deploy-advanced.md)升级，切勿对空卷重新初始化。
+> **已有实例请保留原挂载。** 两种快速部署都使用 `hidns-data` 卷。如果以前用的是 `./data` 和自定义密钥，请按[原部署方式](https://github.com/znlnet/hidns/blob/c47c7acde97dd244fc8feb09e587ac382c5ddbac/docs/deploy-advanced.md)升级，切勿对空卷重新初始化。
 
 ## 常用操作
 
@@ -86,7 +86,7 @@ ssh -N -L 13001:127.0.0.1:3001 user@server
 | 再次启动 | `docker start hidns` | `docker compose start` |
 | 重启 | `docker restart hidns` | `docker compose restart` |
 
-初始化后访问 [状态接口](http://127.0.0.1:3001/api/init/status)，`data.initialized`、`data.hasUsers` 和 `data.dbReachable` 应全部为 `true`。需要反向代理或把数据存放在指定目录时，请看[进阶部署](docs/deploy-advanced.md)。
+初始化后访问 [状态接口](http://127.0.0.1:3001/api/init/status)，`data.initialized`、`data.hasUsers` 和 `data.dbReachable` 应全部为 `true`。需要反向代理或把数据存放在指定目录时，请看[进阶部署](https://github.com/znlnet/hidns/blob/c47c7acde97dd244fc8feb09e587ac382c5ddbac/docs/deploy-advanced.md)。
 
 ## 功能概览
 
@@ -101,9 +101,9 @@ ssh -N -L 13001:127.0.0.1:3001 user@server
 | 保护管理入口 | 在「安全」配置二次验证或通行密钥。对接统一登录可参考[认证说明](docs/architecture/authentication.md) |
 
 <a id="changes"></a>
-## 本分支改了什么
+## 自托管镜像与部署方案改了什么
 
-相对上游基线 [1774844](https://github.com/znlnet/hidns/commit/1774844a78599e003f7f10af944e733187d3e257)，保留简体中文界面和现有 DNS 适配器。详细差异见 [PR #1](https://github.com/znlnet/hidns/pull/1/files) 和[审计记录](SECURITY_AUDIT.md)。
+下表介绍本页所用的 [Docker 镜像](https://hub.docker.com/r/znle/hidns/tags) 和配套部署方案。镜像基于 [74b563e](https://github.com/znlnet/hidns/tree/74b563e46d6b75c846631f56af6396396668c563) 构建。相对上游基线 [1774844](https://github.com/znlnet/hidns/commit/1774844a78599e003f7f10af944e733187d3e257)，保留简体中文界面和现有 DNS 适配器。详细差异见 [PR #1](https://github.com/znlnet/hidns/pull/1/files) 和[审计记录](https://github.com/znlnet/hidns/blob/c47c7acde97dd244fc8feb09e587ac382c5ddbac/SECURITY_AUDIT.md)。
 
 | 范围 | 改动 | 对现有部署的影响 |
 | --- | --- | --- |
@@ -140,11 +140,11 @@ ssh -N -L 13001:127.0.0.1:3001 user@server
 
 **更换镜像**。记下当前标签，先拉取新标签。Compose 用户修改 `image` 后执行 `docker compose up -d`。Docker 用户先停止并移除旧容器，再使用原命令和新标签启动，保留 `-v hidns-data:/app/data`。
 
-**回滚**。若数据库结构未变，可换回旧镜像标签。若已迁移数据库，请先停机，使用与旧版本匹配的备份恢复到新卷并核对数据，保留现有卷直到确认恢复成功。使用宿主机目录的实例请参考[进阶版备份与恢复](docs/deploy-advanced.md#backup)。
+**回滚**。若数据库结构未变，可换回旧镜像标签。若已迁移数据库，请先停机，使用与旧版本匹配的备份恢复到新卷并核对数据，保留现有卷直到确认恢复成功。使用宿主机目录的实例请参考[进阶版备份与恢复](https://github.com/znlnet/hidns/blob/c47c7acde97dd244fc8feb09e587ac382c5ddbac/docs/deploy-advanced.md#backup)。
 
 ## 从源码构建
 
-需要 Git、Bash、OpenSSL 和 Docker。以下命令取出与本次镜像标签相同的源码。若需要本分支后续修改，请检出对应提交。
+需要 Git、Bash、OpenSSL 和 Docker。以下命令取出与本次镜像标签相同的源码。请在切换到该提交后运行构建脚本。
 
 ```bash
 git clone https://github.com/znlnet/hidns.git hidns-src
@@ -172,7 +172,7 @@ pnpm gate
 pnpm dev
 ```
 
-`pnpm gate` 检查文档路径、版本、代码规范、类型、构建和单元测试。它不包含 Docker 启动或全部浏览器测试。开发服务器分别监听 5173 和 3001。服务启动后在 `/api/docs` 查看 Swagger UI，具体字段、错误码和权限见 [API 文档](docs/api.md)。
+`pnpm gate` 检查文档路径、版本、代码规范、类型、构建和单元测试。它不包含 Docker 启动或全部浏览器测试。开发服务器分别监听 5173 和 3001。服务启动后在 `/api/docs` 查看 Swagger UI，具体字段、错误码和权限见 [API 文档](https://github.com/znlnet/hidns/blob/c47c7acde97dd244fc8feb09e587ac382c5ddbac/docs/api.md)。
 
 <a id="faq"></a>
 ## 排查问题
@@ -196,6 +196,6 @@ docker exec hidns sh -c 'id && ls -ld /app/data && test -w /app/data'
 
 ## 参考资料
 
-- [服务商接入与记录字段](README_zh.md) · [开发规范](root.ai.md) · [架构说明](docs/architecture/overview.md)
-- [安全审计与已知限制](SECURITY_AUDIT.md) · [本分支 CI](https://github.com/znlnet/hidns/actions) · [上游项目](https://github.com/HiPM-Tech/HiDNS)
+- [服务商接入与记录字段](https://github.com/znlnet/hidns/blob/c47c7acde97dd244fc8feb09e587ac382c5ddbac/README_zh.md) · [开发规范](root.ai.md) · [架构说明](docs/architecture/overview.md)
+- [安全审计与已知限制](https://github.com/znlnet/hidns/blob/c47c7acde97dd244fc8feb09e587ac382c5ddbac/SECURITY_AUDIT.md) · [仓库 CI](https://github.com/znlnet/hidns/actions) · [上游项目](https://github.com/HiPM-Tech/HiDNS)
 - 本项目遵循 [GPL-3.0](LICENSE)。感谢上游作者及贡献者。
