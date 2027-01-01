@@ -1,60 +1,76 @@
-name: HiDNS Docker Hub release verification
+name: Pin tested HiDNS v2.4.1
 on:
   push:
     branches: ['verify/hidns-74b563e46d6b']
 permissions:
   contents: read
+concurrency: hidns-dockerhub-release
 jobs:
-  image:
-    if: github.repository == 'znlnet/hidns'
+  pin:
+    if: github.repository == 'znlnet/hidns' && github.ref == 'refs/heads/verify/hidns-74b563e46d6b'
     runs-on: ubuntu-latest
-    timeout-minutes: 18
+    timeout-minutes: 8
     steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-          sparse-checkout: e2e
-      - uses: actions/checkout@v4
-        with:
-          ref: 2a5ea702206b045bbf09383f4122607dd014ea7f
-          path: source
-          persist-credentials: false
-      - name: Verify published manifest by anonymous pull with bounded retries
-        working-directory: source
+      - name: Preserve the already tested public manifest without rebuilding
+        env:
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = "2a5ea702206b045bbf09383f4122607dd014ea7f"
-          target=znle/hidns:latest
-          digest=sha256:3e11e637df8c74415bcb940598a592ba00b0aa839fe74c52d674ccb4b9fac349
-          for delay in 0 4 8 16 32 60; do
-            sleep "$delay"
-            if docker pull "$target" && docker image inspect "$target" --format '{{range .RepoDigests}}{{println .}}{{end}}' | grep -F "@$digest"; then
-              echo "Verified $target at $digest"
-              break
-            fi
-          done
-          docker image inspect "$target" --format '{{range .RepoDigests}}{{println .}}{{end}}' | grep -F "@$digest"
-          test "$(docker image inspect "$target" --format '{{.Os}}/{{.Architecture}}')" = linux/amd64
-          docker image inspect "$target" --format '{{.Id}}' > "$RUNNER_TEMP/tested-id"
-      - name: Verify Docker run and Compose with the public image
-        working-directory: source
+          python3 - <<'PY'
+          import os, base64, hashlib, json, time
+          from urllib.request import Request, urlopen
+          from urllib.error import HTTPError, URLError
+
+          repo = "znle/hidns"
+          tag = "v2.4.1"
+          expected = "sha256:3e11e637df8c74415bcb940598a592ba00b0aa839fe74c52d674ccb4b9fac349"
+          types = ["application/vnd.oci.image.index.v1+json","application/vnd.docker.distribution.manifest.list.v2+json","application/vnd.oci.image.manifest.v1+json","application/vnd.docker.distribution.manifest.v2+json"]
+          def fetch(req):
+              for delay in [0, 3, 8, 15]:
+                  time.sleep(delay)
+                  try:
+                      with urlopen(req, timeout=30) as r:
+                          return r.read(), r.headers
+                  except HTTPError as e:
+                      if e.code not in (429,500,502,503,504) or delay==15: raise
+                  except (URLError,TimeoutError):
+                      if delay==15: raise
+          secret = os.environ.pop("DOCKERHUB_TOKEN")
+          assert secret
+          auth = base64.b64encode(("znle:"+secret).encode()).decode()
+          token = json.loads(fetch(Request("https://auth.docker.io/token?service=registry.docker.io&scope=repository:"+repo+":pull,push", headers={"Authorization":"Basic "+auth}))[0])["token"]
+          headers = {"Authorization":"Bearer "+token,"Accept":", ".join(types)}
+          base = "https://registry-1.docker.io/v2/"+repo+"/manifests/"
+          def manifest(ref):
+              data, h = fetch(Request(base+ref, headers=headers))
+              digest = "sha256:"+hashlib.sha256(data).hexdigest()
+              print(ref, digest)
+              if digest != expected or h["Docker-Content-Digest"] != expected:
+                  raise SystemExit("Unexpected manifest, refusing to overwrite a tag")
+              return data, h.get_content_type()
+          data, content_type = manifest("latest")
+          assert content_type in types
+          try:
+              manifest(tag)
+          except HTTPError as e:
+              if e.code != 404 or not any(x.get("code")=="MANIFEST_UNKNOWN" for x in json.load(e).get("errors",[])): raise
+              print("Version is available. Copying exact manifest to", tag)
+              _, result = fetch(Request(base+tag, data=data, method="PUT", headers={**headers, "Content-Type":content_type}))
+              assert result["Docker-Content-Digest"] == expected
+          else:
+              print("Version already points to the tested image")
+          manifest(tag)
+          manifest("latest")
+          PY
+      - name: Verify anonymous pulls and identical local image IDs
         run: |
           set -euo pipefail
-          npm install -g pnpm@10.34.3 --ignore-scripts
-          pnpm --filter dnsmgr-e2e install --frozen-lockfile --ignore-scripts
-          cp ../e2e/smoke-docker.cjs e2e/
-          export COMPOSE_FILE="$PWD/deploy/compose.yaml"
-          trap 'docker rm -f hidns || true; docker compose down -v' EXIT
-          docker run -d --name hidns --restart unless-stopped --init -p 127.0.0.1:3001:3001 -v hidns-data:/app/data znle/hidns:latest
-          for i in $(seq 1 90); do
-            if curl -fs http://127.0.0.1:3001/api/init/status >/dev/null; then break; fi
-            sleep 1
+          for t in v2.4.1 latest; do
+            for wait in 0 5 15 30; do
+              sleep "$wait"
+              if docker pull "znle/hidns:$t"; then break; fi
+            done
+            docker image inspect "znle/hidns:$t" --format '{{range .RepoDigests}}{{println .}}{{end}}' | grep -F "@sha256:3e11e637df8c74415bcb940598a592ba00b0aa839fe74c52d674ccb4b9fac349"
           done
-          node e2e/smoke-docker.cjs fresh
-          docker stop hidns
-          docker rm hidns
-          docker compose up -d --pull never --no-build --wait --wait-timeout 120
-          test "$(docker inspect hidns --format '{{.Image}}')" = "$(cat "$RUNNER_TEMP/tested-id")"
-          node e2e/smoke-docker.cjs restored
-          curl -fsS http://127.0.0.1:3001/api/init/status | jq -e '.data | .initialized and .dbReachable and .hasUsers'
-          echo "Docker run, Compose, SQLite and restart verified"
+          test "$(docker image inspect znle/hidns:v2.4.1 --format '{{.Id}}')" = "$(docker image inspect znle/hidns:latest --format '{{.Id}}')"
+          echo "Verified znle/hidns:v2.4.1 and znle/hidns:latest"
