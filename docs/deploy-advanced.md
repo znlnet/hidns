@@ -4,7 +4,7 @@
 
 以下步骤仅适用于使用 `./data` 和显式 JWT 密钥的部署。如果已经用快速版创建了 `hidns-data` 卷，请保留原有挂载。切换到空的 `./data` 会看到全新的安装向导。
 
-本次镜像为 `znle/hidns:latest`，从 [main 分支](https://github.com/znlnet/hidns/tree/main) 构建。[查看 Docker Hub 标签](https://hub.docker.com/r/znle/hidns/tags)。
+默认镜像 `znle/hidns:latest` 跟随最新正式版。要固定使用 2.4.1，可在部署目录的 `.env` 设置 `HIDNS_IMAGE=znle/hidns:v2.4.1`。[查看 Docker Hub 标签](https://hub.docker.com/r/znle/hidns/tags)。
 
 下面以 **Linux x86-64、Docker Engine 和 Compose v2** 为例。请先准备 Bash、curl、OpenSSL 和有权使用 Docker 的账号。以下命令在一台新主机上执行。升级已有实例请直接看[备份与回滚](#backup)。
 
