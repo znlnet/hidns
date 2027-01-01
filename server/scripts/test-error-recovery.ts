@@ -27,7 +27,7 @@ async function testErrorRecovery() {
     await conn.execute(`
       CREATE TABLE IF NOT EXISTS error_test (
         ${autoIdColumn(conn.type)},
-        value TEXT UNIQUE
+        value VARCHAR(191) UNIQUE
       )
     `);
 

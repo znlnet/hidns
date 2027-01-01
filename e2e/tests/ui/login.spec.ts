@@ -1,49 +1,52 @@
 import { test, expect } from '@playwright/test';
-import { CREDENTIALS, gotoLogin, login, submitPassword, submitUsername, USER_SELECTOR } from './_helpers';
+import { CREDENTIALS, gotoLogin } from './_helpers';
 
-/**
- * 登录页 UI E2E。
- *
- * 选择器按当前实现（TDesign + 自定义 lc-* 类），不再使用 Ant Design 的 .ant-* 类。
- */
-
-// 登录页用例必须在**未登录**状态下跑：项目默认带 storageState，已登录访问 /login 会被重定向走
+// 登录页使用独立匿名会话，避免用全局登录态绕过登录表单。
 test.use({ storageState: { cookies: [], origins: [] } });
 
-test.describe('Login Page', () => {
-  test('should display login form', async ({ page }) => {
-    await gotoLogin(page);
+test.describe('登录', () => {
+  test('同时展示用户名和密码输入框', async ({ page }) => {
+    const form = await gotoLogin(page);
     await expect(page).toHaveTitle(/HiDNS/i);
-    await expect(page.locator(USER_SELECTOR)).toBeVisible();
-    const primary = page.locator('button.lc-btn-primary:visible').first();
-    await expect(primary).toBeVisible();
-    await expect(primary).toBeDisabled();
+    await expect(form.password).toHaveAttribute('type', 'password');
+    await expect(form.submit).toBeVisible();
   });
 
-  test('should enable the continue button after typing a username', async ({ page }) => {
-    await gotoLogin(page);
-    const primary = page.locator('button.lc-btn-primary:visible').first();
-    await page.locator(USER_SELECTOR).fill('someuser');
-    await expect(primary).toBeEnabled();
+  test('拒绝空凭据', async ({ page }) => {
+    const form = await gotoLogin(page);
+    await form.submit.click();
+    await expect(form.username).toHaveAttribute('aria-invalid', 'true');
+    await expect(form.password).toHaveAttribute('aria-invalid', 'true');
   });
 
-  test('should switch to the password step after submitting a username', async ({ page }) => {
-    await gotoLogin(page);
-    await submitUsername(page, 'someuser');
-    await expect(page.locator('input[type="password"]:visible')).toBeVisible();
+  test('只填用户名时提示缺少密码', async ({ page }) => {
+    const form = await gotoLogin(page);
+    await form.username.fill(CREDENTIALS.username);
+    await form.submit.click();
+    await expect(form.password).toHaveAttribute('aria-invalid', 'true');
+    await expect(page).toHaveURL(/\/login$/);
   });
 
-  test('should stay on /login with invalid credentials', async ({ page }) => {
-    await gotoLogin(page);
-    await submitUsername(page, CREDENTIALS.username);
-    await submitPassword(page, 'definitely-not-the-password');
-    await page.waitForTimeout(2500);
-    expect(page.url()).toContain('/login');
+  test('密码错误时拒绝会话并留在登录页', async ({ page }) => {
+    const form = await gotoLogin(page);
+    await form.username.fill(CREDENTIALS.username);
+    await form.password.fill('definitely-not-the-password');
+    const response = page.waitForResponse(r => r.url().endsWith('/api/auth/login') && r.request().method() === 'POST');
+    await form.submit.click();
+    expect((await response).status()).toBe(401);
+    await expect(page.getByRole('alert')).toBeVisible();
+    await expect(page).toHaveURL(/\/login$/);
+    expect((await page.request.get('/api/auth/me')).status()).toBe(401);
   });
 
-  test('should login and leave the login page', async ({ page }) => {
-    const ok = await login(page);
-    test.skip(!ok, '登录失败（账号不可用或被限流），请用 E2E_USERNAME/E2E_PASSWORD 指定账号');
-    expect(page.url()).not.toContain('/login');
+  test('正确凭据可登录并取得当前会话', async ({ page }) => {
+    const form = await gotoLogin(page);
+    await form.username.fill(CREDENTIALS.username);
+    await form.password.fill(CREDENTIALS.password);
+    await form.submit.click();
+    await expect(page.getByRole('navigation', { name: '主导航' })).toBeVisible({ timeout: 15000 });
+    const me = await page.request.get('/api/auth/me');
+    expect(me.status()).toBe(200);
+    expect((await me.json()).data.username).toBe(CREDENTIALS.username);
   });
 });
