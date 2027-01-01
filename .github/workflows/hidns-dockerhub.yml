@@ -1,43 +1,51 @@
 name: HiDNS Docker Hub
 on:
-  push:
-    branches: ['publish/hidns-74b563e46d6b']
+  workflow_run:
+    workflows: ['Test Suite']
+    types: [completed]
+    branches: [main]
+
 permissions:
   contents: read
+
 jobs:
-  build-test-push:
-    if: github.repository == 'znlnet/hidns' && github.ref == 'refs/heads/publish/hidns-74b563e46d6b'
+  release:
+    if: >-
+      github.repository == 'znlnet/hidns' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 35
+    concurrency:
+      group: hidns-dockerhub-release
+      cancel-in-progress: false
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 74b563e46d6b75c846631f56af6396396668c563
+          ref: ${{ github.event.workflow_run.head_sha }}
           persist-credentials: false
-      - name: Build and test the exact Linux AMD64 image
+
+      - name: Check stable version and published Docker Hub tags
+        id: plan
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = "74b563e46d6b75c846631f56af6396396668c563"
+          node scripts/verify-versions.mjs
+          bash .github/scripts/hidns-dockerhub.sh plan >> "$GITHUB_OUTPUT"
+
+      - name: Build and test the new version
+        if: steps.plan.outputs.action == 'build'
+        run: |
+          set -euo pipefail
           bash build.sh --test
           test "$(docker image inspect hidns:local --format '{{.Os}}/{{.Architecture}}')" = linux/amd64
-      - name: Publish the tested image and verify digest
+
+      - name: Publish the fixed version before moving latest
+        if: steps.plan.outputs.action != 'skip' && success()
         env:
           DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
-        run: |
-          set -euo pipefail
-          : "${DOCKERHUB_TOKEN:?Missing DOCKERHUB_TOKEN}"
-          export DOCKER_CONFIG="$(mktemp -d)"
-          trap 'rm -rf -- "$DOCKER_CONFIG"' EXIT
-          token="$DOCKERHUB_TOKEN"
-          unset DOCKERHUB_TOKEN
-          printf '%s' "$token" | docker login docker.io --username znle --password-stdin
-          unset token
-          target="docker.io/znle/hidns:sha-74b563e46d6b"
-          id=$(docker image inspect hidns:local --format '{{.Id}}')
-          docker tag "$id" "$target"
-          docker push "$target" | tee "$RUNNER_TEMP/hidns-push.log"
-          digest=$(awk '{for (i=1; i<NF; i++) if ($i=="digest:") print $(i+1)}' "$RUNNER_TEMP/hidns-push.log" | tail -1)
-          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
-          remote=$(docker buildx imagetools inspect "$target" | awk '/^Digest:/ {print $2}')
-          test "$remote" = "$digest"
-          printf 'Verified %s\n' "$digest" >> "$GITHUB_STEP_SUMMARY"
+        run: bash .github/scripts/hidns-dockerhub.sh publish
+
+      - name: Verify both public tags
+        if: steps.plan.outputs.action != 'skip' && success()
+        run: bash .github/scripts/hidns-dockerhub.sh verify
