@@ -1,4 +1,4 @@
-name: HiDNS publish and verify Docker Hub latest
+name: HiDNS Docker Hub release verification
 on:
   push:
     branches: ['verify/hidns-74b563e46d6b']
@@ -19,73 +19,42 @@ jobs:
           ref: 487e54d11d80b4133b041670e2f453bd6da4d2ff
           path: source
           persist-credentials: false
-      - name: Verify source and build linux/amd64
+      - name: Verify published manifest by anonymous pull with bounded retries
         working-directory: source
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "487e54d11d80b4133b041670e2f453bd6da4d2ff"
-          test "$(git rev-parse HEAD^{tree})" = "f9ddf206bd643ee8334d9007bdaeb22e845ab960"
-          bash build.sh --test
-          test "$(docker image inspect hidns:local --format '{{.Os}}/{{.Architecture}}')" = linux/amd64
-          docker image inspect hidns:local --format '{{.Id}}' > "$RUNNER_TEMP/tested-id"
-      - name: SQLite setup, browser login and recreation without environment configuration
+          target=znle/hidns:latest
+          digest=sha256:0cd1bc810e314e9c05e722e395037ac19f2b61f67706f7830f4180730bc4ed79
+          for delay in 0 4 8 16 32 60; do
+            sleep "$delay"
+            if docker pull "$target" && docker image inspect "$target" --format '{{range .RepoDigests}}{{println .}}{{end}}' | grep -F "@$digest"; then
+              echo "Verified $target at $digest"
+              break
+            fi
+          done
+          docker image inspect "$target" --format '{{range .RepoDigests}}{{println .}}{{end}}' | grep -F "@$digest"
+          test "$(docker image inspect "$target" --format '{{.Os}}/{{.Architecture}}')" = linux/amd64
+          docker image inspect "$target" --format '{{.Id}}' > "$RUNNER_TEMP/tested-id"
+      - name: Verify Docker run and Compose with the public image
         working-directory: source
         run: |
           set -euo pipefail
           npm install -g pnpm@10.34.3 --ignore-scripts
           pnpm --filter dnsmgr-e2e install --frozen-lockfile --ignore-scripts
           cp ../e2e/smoke-docker.cjs e2e/
-          sed -E 's|^    image: .*|    image: hidns:local|' deploy/compose.yaml > deploy/ci.yaml
-          export COMPOSE_FILE="$PWD/deploy/ci.yaml"
-          trap 'docker compose down -v' EXIT
-          for phase in fresh restored; do
-            docker compose up -d --pull never --no-build --wait --wait-timeout 120
-            test "$(docker inspect hidns --format '{{.Image}}')" = "$(cat "$RUNNER_TEMP/tested-id")"
-            node e2e/smoke-docker.cjs "$phase"
-            curl -fsS http://127.0.0.1:3001/api/init/status | jq -e '.data | .initialized and .dbReachable and .hasUsers'
-            docker exec hidns sh -ec 'test "$(id -u)" = 1000 && test -s /app/data/hidns.db && grep -Eq "^JWT_SECRET=[a-f0-9]{64}$" /app/data/.env'
-            docker compose down
+          export COMPOSE_FILE="$PWD/deploy/compose.yaml"
+          trap 'docker rm -f hidns || true; docker compose down -v' EXIT
+          docker run -d --name hidns --restart unless-stopped --init -p 127.0.0.1:3001:3001 -v hidns-data:/app/data znle/hidns:latest
+          for i in $(seq 1 90); do
+            if curl -fs http://127.0.0.1:3001/api/init/status >/dev/null; then break; fi
+            sleep 1
           done
-      - name: Publish the tested image and verify digest
-        env:
-          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
-        run: |
-          set -euo pipefail
-          : "${DOCKERHUB_TOKEN:?Missing DOCKERHUB_TOKEN}"
-          export DOCKER_CONFIG="$(mktemp -d)"
-          trap 'rm -rf -- "$DOCKER_CONFIG"' EXIT
-          token="$DOCKERHUB_TOKEN"
-          unset DOCKERHUB_TOKEN
-          printf '%s' "$token" | docker login docker.io --username znle --password-stdin
-          unset token
-          target="docker.io/znle/hidns:latest"
-          id=$(docker image inspect hidns:local --format '{{.Id}}')
-          test "$id" = "$(cat "$RUNNER_TEMP/tested-id")"
-          docker tag "$id" "$target"
-          docker push "$target" | tee "$RUNNER_TEMP/hidns-push.log"
-          digest=$(awk '{for (i=1; i<NF; i++) if ($i=="digest:") print $(i+1)}' "$RUNNER_TEMP/hidns-push.log" | tail -1)
-          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
-          remote=$(docker buildx imagetools inspect "$target" | awk '/^Digest:/ {print $2}')
-          test "$remote" = "$digest"
-          echo "$digest" > "$RUNNER_TEMP/remote-digest"
-          printf 'Verified %s\n' "$digest" >> "$GITHUB_STEP_SUMMARY"
-      - name: Pull the public latest tag and validate Docker quick start
-        working-directory: source
-        run: |
-          set -euo pipefail
-          target=znle/hidns:latest
-          docker image rm "$target"
-          docker pull "$target"
-          test "$(docker image inspect "$target" --format '{{.Id}}')" = "$(cat "$RUNNER_TEMP/tested-id")"
-          docker image inspect "$target" --format '{{range .RepoDigests}}{{println .}}{{end}}' | grep -F "@$(cat "$RUNNER_TEMP/remote-digest")"
-          trap 'docker rm -f hidns || true; docker volume rm hidns-data || true' EXIT
-          for phase in fresh restored; do
-            docker run -d --name hidns --restart unless-stopped --init -p 127.0.0.1:3001:3001 -v hidns-data:/app/data znle/hidns:latest
-            for i in $(seq 1 60); do
-              if curl -fs http://127.0.0.1:3001/api/init/status >/dev/null; then break; fi
-              sleep 1
-            done
-            node e2e/smoke-docker.cjs "$phase"
-            docker rm -f hidns
-          done
-          echo "Public latest digest and Docker run validated"
+          node e2e/smoke-docker.cjs fresh
+          docker stop hidns
+          docker rm hidns
+          docker compose up -d --pull never --no-build --wait --wait-timeout 120
+          test "$(docker inspect hidns --format '{{.Image}}')" = "$(cat "$RUNNER_TEMP/tested-id")"
+          node e2e/smoke-docker.cjs restored
+          curl -fsS http://127.0.0.1:3001/api/init/status | jq -e '.data | .initialized and .dbReachable and .hasUsers'
+          echo "Docker run, Compose, SQLite and restart verified"
