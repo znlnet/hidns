@@ -16,15 +16,15 @@ jobs:
           sparse-checkout: e2e
       - uses: actions/checkout@v4
         with:
-          ref: b465e0d83772699e5089c70ef737af3f85342ed5
+          ref: 61b33304dc7f5e4b8b7f84e32ef5a7abe6943da5
           path: source
           persist-credentials: false
       - name: Verify source and build linux/amd64
         working-directory: source
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = "b465e0d83772699e5089c70ef737af3f85342ed5"
-          test "$(git rev-parse HEAD^{tree})" = "d676c6dbf08845dc305114937a07d9816d3f39c3"
+          test "$(git rev-parse HEAD)" = "61b33304dc7f5e4b8b7f84e32ef5a7abe6943da5"
+          test "$(git rev-parse HEAD^{tree})" = "3f89c4106103a06ac691b4907fc69192ac0a0d0a"
           bash build.sh --test
           test "$(docker image inspect hidns:local --format '{{.Os}}/{{.Architecture}}')" = linux/amd64
           docker image inspect hidns:local --format '{{.Id}}' > "$RUNNER_TEMP/tested-id"
