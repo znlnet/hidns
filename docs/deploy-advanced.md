@@ -4,7 +4,7 @@
 
 以下步骤仅适用于使用 `./data` 和显式 JWT 密钥的部署。如果已经用快速版创建了 `hidns-data` 卷，请保留原有挂载。切换到空的 `./data` 会看到全新的安装向导。
 
-本次镜像为 `znle/hidns:sha-74b563e46d6b`，对应[源码 74b563e](https://github.com/znlnet/hidns/tree/74b563e46d6b75c846631f56af6396396668c563)。[查看 Docker Hub 标签](https://hub.docker.com/r/znle/hidns/tags)。
+本次镜像为 `znle/hidns:latest`，从 [main 分支](https://github.com/znlnet/hidns/tree/main) 构建。[查看 Docker Hub 标签](https://hub.docker.com/r/znle/hidns/tags)。
 
 下面以 **Linux x86-64、Docker Engine 和 Compose v2** 为例。请先准备 Bash、curl、OpenSSL 和有权使用 Docker 的账号。以下命令在一台新主机上执行。升级已有实例请直接看[备份与回滚](#backup)。
 
@@ -62,7 +62,7 @@ curl -fsS http://127.0.0.1:3001/api/init/status
 
 | 配置 | 镜像版默认值 | 用途 |
 | --- | --- | --- |
-| `HIDNS_IMAGE` | `znle/hidns:sha-74b563e46d6b` | 指定完整镜像名和标签，也可固定到摘要 |
+| `HIDNS_IMAGE` | `znle/hidns:latest` | 指定完整镜像名和标签，也可固定到摘要 |
 | `JWT_SECRET` | 必填 | 至少 32 个字符。与 Docker Hub 令牌、DNS 密钥分别管理 |
 | `COOKIE_SECURE` | `true` | 通过 HTTPS 发送会话 Cookie |
 | `TRUST_PROXY` | `1` | 信任最近一跳。无反代时设为 `false`，多级代理按实际拓扑配置 |

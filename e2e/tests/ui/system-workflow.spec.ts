@@ -28,10 +28,11 @@ test('系统设置里能看到当前出站白名单与 fail-closed 语义', asyn
     // 服务端刚加的那条必须出现在界面上
     await expect(page.getByText(marker)).toBeVisible();
     // 空白名单 = 禁止一切出站，这条语义最容易误解，必须在界面上写清楚
-    await expect(page.getByText(/fail-closed/)).toBeVisible();
-    // 操作区渲染出来（保存/取消）。「未改动时保存禁用」放在组件测试里验证，
-    // 这里不依赖 TDesign 按钮的内部结构。
-    await expect(page.getByText('取消')).toBeVisible();
+    await expect(page.getByText('列表为空 = 禁止一切出站')).toBeVisible();
+    await page.getByRole('button', { name: '移除 ' + marker }).click();
+    await expect(page.getByText(marker)).toHaveCount(0);
+    await page.getByRole('button', { name: '取消', exact: true }).click();
+    await expect(page.getByText(marker)).toBeVisible();
   } finally {
     await page.request.put('/api/settings/workflow-http-allowlist', { data: { allowlist: original } });
   }

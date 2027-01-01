@@ -30,15 +30,15 @@ test('运行记录里能查看每一步的动作与耗时', async ({ page }) => 
 
     await page.goto('/dash/workflows');
     const row = page.locator('tr', { hasText: name });
-    await row.getByText('运行记录').click();
+    await row.getByRole('button', { name: '记录', exact: true }).click();
 
-    const runsDialog = page.locator('.t-dialog:visible');
-    await runsDialog.getByRole('button', { name: '查看步骤' }).first().click();
+    const runsDialog = page.getByRole('dialog');
+    await runsDialog.getByText('查看步骤').first().click();
 
     // 步骤里应出现可读的动作名与耗时
     await expect(runsDialog.getByText('这次运行的每一步')).toBeVisible();
     await expect(runsDialog.getByText('列出域名')).toBeVisible();
-    await expect(runsDialog.getByText(/ms$/).first()).toBeVisible();
+    await expect(runsDialog.locator('details').getByText(/^\d+ ms$/)).toBeVisible();
   } finally {
     await page.request.delete(`/api/workflows/${id}`);
   }

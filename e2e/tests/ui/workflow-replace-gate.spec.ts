@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { openEditor, chooseAction } from './workflow-helpers';
 
 /**
  * 前端展示验证 + 生产流程验证（审核要求）。
@@ -14,26 +15,14 @@ test.beforeEach(async ({ page }) => {
 test.setTimeout(90_000);
 
 test('勾选确认后 DSL 里是真布尔', async ({ page }) => {
-  await page.goto('/dash/workflows');
-  await page.getByText('新建工作流').click();
-  await page.locator('.workflow-action-row .t-select').first().click();
-  await page.locator('.t-popup .t-select-option', { hasText: '更新源站组源站' }).first().click();
-  await page.waitForTimeout(500);
-
-  const collapseParam = page.locator('.workflow-param').filter({ hasText: '确认整组替换' }).first();
-  await expect(collapseParam).toHaveCount(1);
-  await collapseParam.locator('.t-switch').click();
-  await page.waitForTimeout(300);
-
-  await page.getByRole('button', { name: /DSL/ }).first().click();
-  await page.waitForTimeout(500);
-  const dsl = await page.locator('.workflow-dsl-preview').innerText();
-  console.log('DSL_SNIPPET=' + JSON.stringify(dsl.replace(/\s+/g, ' ').slice(0, 400)));
-  // DSL 的形状是 { kind: 'literal', value: <值> }，直接断言**类型**比匹配字符串可靠
-  const parsed = JSON.parse(dsl) as { actions: Array<{ args: Record<string, { value: unknown }> }> };
-  const collapse = parsed.actions[0].args.collapse;
-  expect(collapse.value).toBe(true);
-  expect(typeof collapse.value).toBe('boolean');
+  const dialog = await openEditor(page);
+  await chooseAction(page, '更新源站组源站（整组替换）');
+  const confirm = dialog.getByRole('switch', { name: /确认整组替换/ });
+  await expect(confirm).toHaveCount(1);
+  await confirm.click();
+  await dialog.getByRole('button', { name: /直接编辑动作 DSL/ }).click();
+  const [action] = JSON.parse(await dialog.locator('#wf-actions').inputValue());
+  expect(action.args.collapse).toEqual({ kind: 'literal', value: true });
 });
 
 test('带真布尔保存后运行不再被 collapse 闸门拒绝', async ({ page }) => {

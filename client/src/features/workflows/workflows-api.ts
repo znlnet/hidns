@@ -26,6 +26,8 @@ export interface WorkflowRunRow {
   status: string;
   started_at?: string;
   finished_at?: string;
+  steps?: string | null;
+  trigger_event?: string | null;
   error?: string | null;
 }
 

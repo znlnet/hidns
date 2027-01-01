@@ -99,6 +99,12 @@ export function SystemWorkflowTab() {
 
             <div className="flex items-center justify-between">
               <p className="text-xs text-muted-foreground">共 {draft.length} 个主机名</p>
+              <Button variant="outline" size="sm" disabled={save.isPending} onClick={() => {
+                setOverride(null);
+                setInput('');
+                setError(null);
+                setNotice(null);
+              }}>取消</Button>
               <Button size="sm" onClick={() => void submit()} disabled={save.isPending}>
                 {save.isPending && <Loader2 className="animate-spin" />}保存白名单
               </Button>

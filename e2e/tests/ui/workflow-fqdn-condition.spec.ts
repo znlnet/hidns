@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { openRun } from './workflow-helpers';
 
 /**
  * 两条用户反馈的回归：
@@ -46,19 +47,14 @@ test('条件可用解析全名匹配，手动运行传的是域名名称', async
 
     // 手动运行对话框：抓请求体，确认 domainName 是名称、domainId 是数字
     await page.goto('/dash/workflows');
-    const row = page.locator('tr', { hasText: name });
-    await row.getByText('手动运行').click();
-    const dialog = page.locator('.t-dialog:visible');
-    await dialog.locator('.t-select').first().click();
-    await page.locator('.t-popup:visible .t-select-option').first().click();
-    await page.waitForTimeout(500);
-
+    const dialog = await openRun(page, name);
     const [request] = await Promise.all([
       page.waitForRequest((req) => req.url().includes(`/api/workflows/${id}/run`) && req.method() === 'POST'),
       dialog.getByRole('button', { name: '运行' }).click(),
     ]);
     const payload = request.postDataJSON() as { domainId: unknown; domainName: unknown };
-    console.log('RUN_PAYLOAD=' + JSON.stringify(payload));
+    expect(payload.domainName).toBe('test-example.com');
+    await expect(dialog).toBeHidden();
     expect(typeof payload.domainId).toBe('number');
     expect(payload.domainId).toBeGreaterThan(0);
     // 关键：domainName 必须是域名名称，不能是 ID

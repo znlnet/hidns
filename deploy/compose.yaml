@@ -1,6 +1,6 @@
 services:
   hidns:
-    image: znle/hidns:sha-74b563e46d6b
+    image: znle/hidns:latest
     container_name: hidns
     restart: unless-stopped
     init: true
