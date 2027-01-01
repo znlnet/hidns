@@ -17,15 +17,29 @@ const username = 'smokeadmin';
     const button = name => page.getByRole('button', {name, exact:true});
     if (!restored) {
       expect((await request.get('/api/auth/me')).status()).toBe(503);
+      await page.goto('/');
+      await expect(page.locator('#admin-username')).toBeVisible({timeout:15000});
+      await expect(page.locator('#admin-password')).toBeVisible();
+      await expect(page.locator('#db-path')).toHaveCount(0);
+      await expect(page.locator('#username')).toHaveCount(0);
+      await page.screenshot({path:'/tmp/first.png'});
+      await page.goto('/login');
+      await expect(page.locator('#admin-username')).toBeVisible();
       await page.goto('/setup');
+      await button('高级设置').click();
       await expect(page.locator('#db-path')).toHaveValue('/app/data/hidns.db');
-      await button('测试连接').click();
-      await button('下一步').click();
+      await expect(button('下一步')).toBeDisabled();
+      await button('返回创建管理员').click();
+      await page.goto('/');
+      await page.setViewportSize({width:375,height:812});
+      await expect(page.locator('#admin-username')).toBeVisible();
+      expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
       for (const [key,value] of Object.entries({username,email:'smoke@example.com',password,confirm:password})) {
         await page.locator('#admin-'+key).fill(value);
       }
-      await button('创建并完成').click();
-      await expect(page.getByRole('link',{name:'前往登录'})).toBeVisible({timeout:15000});
+      await button('创建管理员账号').click();
+      await expect(page.locator('#username')).toBeVisible({timeout:15000});
+      await page.screenshot({path:'/tmp/mobile.png'});
       console.log('SQLite setup and administrator creation passed');
     }
     await expect.poll(async () => {
@@ -38,12 +52,20 @@ const username = 'smokeadmin';
       expect(denied.status()).toBe(401);
       expect(await denied.json()).toMatchObject({code:401, data:null});
     }
-    await page.goto('/login');
+    await page.setViewportSize({width:1366,height:840});
+    await page.goto('/');
+    await expect(page.locator('#username')).toBeVisible();
+    await expect(page.locator('#admin-username')).toHaveCount(0);
+    await page.screenshot({path:'/tmp/login.png'});
     await page.locator('#username').fill(username);
     await page.locator('#password').fill(password);
     await button('登录').click();
     const nav = page.getByRole('navigation',{name:'主导航'});
     await expect(nav).toBeVisible({timeout:20000});
+    await expect(page.getByRole('heading',{name:'运行概览'})).toBeVisible();
+    await expect(page.getByText(/交流群|实时快照/)).toHaveCount(0);
+    await page.goto('/');
+    await expect(page).toHaveURL(/\/dash$/);
     await expect(nav.getByRole('link',{name:'DNS 账户', exact:true})).toHaveAttribute('href','/dash/accounts');
     await nav.getByRole('link',{name:'域名', exact:true}).click();
     await expect(page).toHaveURL(/\/dash\/domains$/);

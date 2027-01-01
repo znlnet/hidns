@@ -1,4 +1,4 @@
-name: HiDNS Docker Hub release verification
+name: HiDNS first-run and login validation
 on:
   push:
     branches: ['verify/hidns-74b563e46d6b']
@@ -16,45 +16,44 @@ jobs:
           sparse-checkout: e2e
       - uses: actions/checkout@v4
         with:
-          ref: 487e54d11d80b4133b041670e2f453bd6da4d2ff
+          ref: b465e0d83772699e5089c70ef737af3f85342ed5
           path: source
           persist-credentials: false
-      - name: Verify published manifest by anonymous pull with bounded retries
+      - name: Verify source and build linux/amd64
         working-directory: source
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = "487e54d11d80b4133b041670e2f453bd6da4d2ff"
-          target=znle/hidns:latest
-          digest=sha256:0cd1bc810e314e9c05e722e395037ac19f2b61f67706f7830f4180730bc4ed79
-          for delay in 0 4 8 16 32 60; do
-            sleep "$delay"
-            if docker pull "$target" && docker image inspect "$target" --format '{{range .RepoDigests}}{{println .}}{{end}}' | grep -F "@$digest"; then
-              echo "Verified $target at $digest"
-              break
-            fi
-          done
-          docker image inspect "$target" --format '{{range .RepoDigests}}{{println .}}{{end}}' | grep -F "@$digest"
-          test "$(docker image inspect "$target" --format '{{.Os}}/{{.Architecture}}')" = linux/amd64
-          docker image inspect "$target" --format '{{.Id}}' > "$RUNNER_TEMP/tested-id"
-      - name: Verify Docker run and Compose with the public image
+          test "$(git rev-parse HEAD)" = "b465e0d83772699e5089c70ef737af3f85342ed5"
+          test "$(git rev-parse HEAD^{tree})" = "d676c6dbf08845dc305114937a07d9816d3f39c3"
+          bash build.sh --test
+          test "$(docker image inspect hidns:local --format '{{.Os}}/{{.Architecture}}')" = linux/amd64
+          docker image inspect hidns:local --format '{{.Id}}' > "$RUNNER_TEMP/tested-id"
+      - name: SQLite setup, browser login and recreation without environment configuration
         working-directory: source
         run: |
           set -euo pipefail
+          if ! fc-list :lang=zh | grep -q .; then sudo apt-get install -y fonts-noto-cjk || true; fi
           npm install -g pnpm@10.34.3 --ignore-scripts
           pnpm --filter dnsmgr-e2e install --frozen-lockfile --ignore-scripts
           cp ../e2e/smoke-docker.cjs e2e/
-          export COMPOSE_FILE="$PWD/deploy/compose.yaml"
-          trap 'docker rm -f hidns || true; docker compose down -v' EXIT
-          docker run -d --name hidns --restart unless-stopped --init -p 127.0.0.1:3001:3001 -v hidns-data:/app/data znle/hidns:latest
-          for i in $(seq 1 90); do
-            if curl -fs http://127.0.0.1:3001/api/init/status >/dev/null; then break; fi
-            sleep 1
+          sed -E 's|^    image: .*|    image: hidns:local|' deploy/compose.yaml > deploy/ci.yaml
+          export COMPOSE_FILE="$PWD/deploy/ci.yaml"
+          trap 'docker compose down -v' EXIT
+          for phase in fresh restored; do
+            docker compose up -d --pull never --no-build --wait --wait-timeout 120
+            test "$(docker inspect hidns --format '{{.Image}}')" = "$(cat "$RUNNER_TEMP/tested-id")"
+            node e2e/smoke-docker.cjs "$phase"
+            curl -fsS http://127.0.0.1:3001/api/init/status | jq -e '.data | .initialized and .dbReachable and .hasUsers'
+            docker exec hidns sh -ec 'test "$(id -u)" = 1000 && test -s /app/data/hidns.db && grep -Eq "^JWT_SECRET=[a-f0-9]{64}$" /app/data/.env'
+            docker compose down
           done
-          node e2e/smoke-docker.cjs fresh
-          docker stop hidns
-          docker rm hidns
-          docker compose up -d --pull never --no-build --wait --wait-timeout 120
-          test "$(docker inspect hidns --format '{{.Image}}')" = "$(cat "$RUNNER_TEMP/tested-id")"
-          node e2e/smoke-docker.cjs restored
-          curl -fsS http://127.0.0.1:3001/api/init/status | jq -e '.data | .initialized and .dbReachable and .hasUsers'
-          echo "Docker run, Compose, SQLite and restart verified"
+      - name: Review empty sign-in and setup forms
+        if: always()
+        run: |
+          for form in first mobile login; do
+            if test -f "/tmp/$form.png"; then
+              echo "START-$form"
+              base64 -w 1800 "/tmp/$form.png"
+              echo "END-$form"
+            fi
+          done
