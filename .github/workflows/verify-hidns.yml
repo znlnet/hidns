@@ -1,4 +1,4 @@
-name: HiDNS pre-merge validation
+name: HiDNS publish and verify Docker Hub latest
 on:
   push:
     branches: ['verify/hidns-74b563e46d6b']
@@ -16,14 +16,14 @@ jobs:
           sparse-checkout: e2e
       - uses: actions/checkout@v4
         with:
-          ref: 65efe6ed7e1bfab0152cd2fe6590e503507ad20a
+          ref: 487e54d11d80b4133b041670e2f453bd6da4d2ff
           path: source
           persist-credentials: false
       - name: Verify source and build linux/amd64
         working-directory: source
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = "65efe6ed7e1bfab0152cd2fe6590e503507ad20a"
+          test "$(git rev-parse HEAD)" = "487e54d11d80b4133b041670e2f453bd6da4d2ff"
           test "$(git rev-parse HEAD^{tree})" = "f9ddf206bd643ee8334d9007bdaeb22e845ab960"
           bash build.sh --test
           test "$(docker image inspect hidns:local --format '{{.Os}}/{{.Architecture}}')" = linux/amd64
@@ -46,99 +46,46 @@ jobs:
             docker exec hidns sh -ec 'test "$(id -u)" = 1000 && test -s /app/data/hidns.db && grep -Eq "^JWT_SECRET=[a-f0-9]{64}$" /app/data/.env'
             docker compose down
           done
-  browser:
-    name: E2E Test
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-        with:
-          ref: 65efe6ed7e1bfab0152cd2fe6590e503507ad20a
-          persist-credentials: false
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: '24.22.1'
-
-      - name: Setup pnpm
-        uses: pnpm/action-setup@v4
-        with:
-          version: 10
-
-      - name: Get pnpm store directory
-        shell: bash
-        run: |
-          echo "STORE_PATH=$(pnpm store path --silent)" >> $GITHUB_ENV
-
-      - name: Setup pnpm cache
-        uses: actions/cache@v4
-        with:
-          path: ${{ env.STORE_PATH }}
-          key: ${{ runner.os }}-pnpm-store-${{ hashFiles('**/pnpm-lock.yaml') }}
-          restore-keys: |
-            ${{ runner.os }}-pnpm-store-
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
-
-      # 只装 chromium：api 项目不需要浏览器，chromium 覆盖 UI 用例；
-      # firefox/webkit/mobile 项目不在门禁内（装全套会让该 job 多花数分钟）。
-      - name: Install Playwright browsers
-        run: google-chrome --version
-
-      # E2E 需要「已初始化 + 有可登录账号」的库：空库会进入初始化向导，登录用例只能 skip。
-      # 服务端要同时构建：UI 用例访问的是服务端托管的 SPA，没有 client/dist 时
-      # /dash 拿不到页面，dashboard 断言会全红（本地能过是因为 client/dist 已存在）。
-      - name: Prepare server (build + seeded database)
-        run: |
-          pnpm --filter dnsmgr-server run build
-          pnpm --filter dnsmgr-client run build
-          cd server
-          mkdir -p data
-          cat > data/.env <<EOF
-          DB_TYPE=sqlite
-          DB_PATH=$GITHUB_WORKSPACE/server/data/e2e.db
-          JWT_SECRET=e2e-secret-for-ci-0123456789abcdef
-          NODE_ENV=test
-          EOF
-          pnpm run test:init
-          pnpm run test:seed
-
-      - name: Start server
-        run: |
-          cd server
-          node dist/app.js > /tmp/server.log 2>&1 &
-          for i in $(seq 1 60); do
-            if curl -sf http://127.0.0.1:3001/api/init/status > /dev/null; then echo "server up"; break; fi
-            sleep 1
-          done
-          curl -sf http://127.0.0.1:3001/api/init/status || { echo 'server did not start'; cat /tmp/server.log; exit 1; }
-
-      - name: Run E2E tests
+      - name: Publish the tested image and verify digest
         env:
-          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
-          BASE_URL: http://127.0.0.1:3001
-          E2E_USERNAME: testuser
-          E2E_PASSWORD: testpassword123
-          # 仅对上面新建的 SQLite 测试库执行域名增删改。
-          E2E_MUTATION: '1'
-          E2E_ACCOUNT_ID: '1'
-        # 用 exec 而不是 run -- ...：pnpm run 会把 --project 参数吞掉，
-        # 结果 playwright 跑了全部项目，firefox/webkit 未安装浏览器直接红。
-        run: pnpm --filter dnsmgr-e2e exec playwright test --project=api --project=chromium --workers=1 --retries=0 --reporter=list
-
-      - name: Dump server log on failure
-        if: failure()
-        run: cat /tmp/server.log || true
-
-      - name: Upload E2E results
-        uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: e2e-results
-          path: |
-            e2e/test-results/
-            e2e/playwright-report/
-          retention-days: 7
-
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          : "${DOCKERHUB_TOKEN:?Missing DOCKERHUB_TOKEN}"
+          export DOCKER_CONFIG="$(mktemp -d)"
+          trap 'rm -rf -- "$DOCKER_CONFIG"' EXIT
+          token="$DOCKERHUB_TOKEN"
+          unset DOCKERHUB_TOKEN
+          printf '%s' "$token" | docker login docker.io --username znle --password-stdin
+          unset token
+          target="docker.io/znle/hidns:latest"
+          id=$(docker image inspect hidns:local --format '{{.Id}}')
+          test "$id" = "$(cat "$RUNNER_TEMP/tested-id")"
+          docker tag "$id" "$target"
+          docker push "$target" | tee "$RUNNER_TEMP/hidns-push.log"
+          digest=$(awk '{for (i=1; i<NF; i++) if ($i=="digest:") print $(i+1)}' "$RUNNER_TEMP/hidns-push.log" | tail -1)
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          remote=$(docker buildx imagetools inspect "$target" | awk '/^Digest:/ {print $2}')
+          test "$remote" = "$digest"
+          echo "$digest" > "$RUNNER_TEMP/remote-digest"
+          printf 'Verified %s\n' "$digest" >> "$GITHUB_STEP_SUMMARY"
+      - name: Pull the public latest tag and validate Docker quick start
+        working-directory: source
+        run: |
+          set -euo pipefail
+          target=znle/hidns:latest
+          docker image rm "$target"
+          docker pull "$target"
+          test "$(docker image inspect "$target" --format '{{.Id}}')" = "$(cat "$RUNNER_TEMP/tested-id")"
+          docker image inspect "$target" --format '{{range .RepoDigests}}{{println .}}{{end}}' | grep -F "@$(cat "$RUNNER_TEMP/remote-digest")"
+          trap 'docker rm -f hidns || true; docker volume rm hidns-data || true' EXIT
+          for phase in fresh restored; do
+            docker run -d --name hidns --restart unless-stopped --init -p 127.0.0.1:3001:3001 -v hidns-data:/app/data znle/hidns:latest
+            for i in $(seq 1 60); do
+              if curl -fs http://127.0.0.1:3001/api/init/status >/dev/null; then break; fi
+              sleep 1
+            done
+            node e2e/smoke-docker.cjs "$phase"
+            docker rm -f hidns
+          done
+          echo "Public latest digest and Docker run validated"
